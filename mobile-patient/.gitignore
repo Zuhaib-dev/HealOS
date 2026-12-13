@@ -1,4 +1,6 @@
 .expo/
+# npm owns the repository lockfile. Local IDE installs can generate this file.
+/pnpm-lock.yaml
 expo-env.d.ts
 android/
 ios/

@@ -10,7 +10,13 @@ import path from "path";
 import fs from "fs";
 import { canAccessDiagnosticReport } from "../utils/report-access.js";
 
-const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+// Optional integrations must not block the API or authentication at startup.
+let ai: GoogleGenAI | undefined;
+function getAI() {
+  if (!process.env.GEMINI_API_KEY)
+    throw new AppError("AI service is unavailable", 503);
+  return (ai ??= new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY }));
+}
 
 async function getReportContent(
   req: Request,
@@ -239,7 +245,7 @@ ${context}
 Write a very brief, engaging bio (maximum 2 short sentences) based on the following keywords: ${keywords}.
 Keep it extremely concise. Do not use any formatting like bolding or bullet points. Just output the plain text bio.`;
 
-    const response = await ai.models.generateContent({
+    const response = await getAI().models.generateContent({
       model: "gemini-3.6-flash",
       contents: prompt,
     });
@@ -283,7 +289,7 @@ Rules:
 - Do not use em dashes, en dashes, horizontal rules, or long blocks of text. Use commas, colons, parentheses, and bullets instead.
 - End with: "Please review these results with your doctor, who can interpret them with your symptoms and medical history."`;
 
-    const response = await ai.models.generateContent({
+    const response = await getAI().models.generateContent({
       model: "gemini-3.6-flash",
       contents: [
         {
@@ -360,7 +366,7 @@ Rules:
 5. Do not use em dashes, en dashes, or horizontal rules. Use commas, colons, parentheses, and bullets instead.
 6. End by reminding the patient that their clinician should interpret the results with their symptoms and medical history.`;
 
-    const response = await ai.models.generateContent({
+    const response = await getAI().models.generateContent({
       model: "gemini-3.6-flash",
       contents: contents,
       config: {
@@ -412,7 +418,7 @@ CRITICAL FORMATTING RULES:
 4. Keep the tone empathetic and reassuring.
 5. Always end by advising them to discuss these results with their doctor for clinical decisions.`;
 
-    const response = await ai.models.generateContent({
+    const response = await getAI().models.generateContent({
       model: "gemini-3.6-flash",
       contents: [
         {

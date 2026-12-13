@@ -12,6 +12,10 @@ import { verifyToken, requireRole } from "../middleware/auth.middleware";
 import { UserRole } from "../models";
 
 const router = Router();
+router.use((_req, res, next) => {
+  res.set("Cache-Control", "private, no-store");
+  next();
+});
 
 // ==========================================
 // User Routes (Patient & Clinician Application)

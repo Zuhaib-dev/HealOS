@@ -1,7 +1,14 @@
 import mongoose from "mongoose";
 import { Request, Response } from "express";
 import bcrypt from "bcryptjs";
-import crypto from "crypto";
+import {
+  patientRegistration,
+  patientRecovery,
+  patientLogin,
+  patientVerification,
+} from "@healos/shared";
+import { startSession, identity } from "../services/mobile-session.service.js";
+import { MobileSession } from "../models/mobile-session.model.js";
 import { StatusCodes } from "http-status-codes";
 import { User, UserRole, OTP } from "../models";
 import { envConfig } from "../config/env";
@@ -67,8 +74,8 @@ const updatePhoneSchema = z.object({
 
 import {
   generateToken,
-  generate6DigitOtp,
-  sendOtpOrRespond,
+  issueOtp,
+  consumeOtp,
   normalizeUserRole,
 } from "../services/auth.service.js";
 
@@ -163,7 +170,7 @@ export const syncGoogleUser = async (
     await logAudit(
       `user:${user._id.toString().slice(-6)}`,
       "Successful SSO login via Google",
-      `email:${user.email}`,
+      "account",
       "info",
     );
 
@@ -173,7 +180,7 @@ export const syncGoogleUser = async (
       user: serializeAuthUser(user),
     });
   } catch (error) {
-    console.error("Error in syncGoogleUser:", error);
+    console.error("Authentication operation failed: syncGoogleUser");
     res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({
       success: false,
       message: "An error occurred while syncing the user",
@@ -188,7 +195,9 @@ export const register = async (req: Request, res: Response): Promise<void> => {
   try {
     if (!isDbConnected(res)) return;
 
-    const parsed = registerSchema.safeParse(req.body);
+    const parsed = (
+      res.locals.patientMobile ? patientRegistration : registerSchema
+    ).safeParse(req.body);
     if (!parsed.success) {
       res.status(StatusCodes.BAD_REQUEST).json({
         success: false,
@@ -203,18 +212,21 @@ export const register = async (req: Request, res: Response): Promise<void> => {
     // Check if user already exists
     const existingUser = await User.findOne({ email });
     if (existingUser) {
-      if (existingUser.isEmailVerified) {
+      // A pending signup must never let a second request replace credentials
+      // while the original user is entering an email code. Use recovery instead.
+      if (
+        existingUser.isEmailVerified ||
+        !existingUser.password ||
+        !(await bcrypt.compare(password, existingUser.password))
+      ) {
         res.status(StatusCodes.CONFLICT).json({
           success: false,
-          message: "An account with this email already exists. Please log in.",
+          message: res.locals.patientMobile
+            ? "Please sign in or reset your password."
+            : "An account with this email already exists. Please log in.",
         });
         return;
       }
-      // If user exists but is not verified, update their password and re-send OTP
-      const hashedPassword = await bcrypt.hash(password, 10);
-      existingUser.name = name;
-      existingUser.password = hashedPassword;
-      await existingUser.save();
     } else {
       // Create new unverified user
       const hashedPassword = await bcrypt.hash(password, 10);
@@ -228,13 +240,7 @@ export const register = async (req: Request, res: Response): Promise<void> => {
     }
 
     // Generate & save 6-digit OTP
-    const otpCode = generate6DigitOtp();
-    await OTP.deleteMany({ email, purpose: "email_verification" }); // Delete old OTPs for this email
-    const hashedOtp = crypto.createHash("sha256").update(otpCode).digest("hex");
-    await OTP.create({ email, otp: hashedOtp, purpose: "email_verification" });
-
-    // Send OTP email via Nodemailer
-    const otpRes = await sendOtpOrRespond(email, otpCode);
+    const otpRes = await issueOtp(email, "email_verification");
     if (!otpRes.success) {
       res.status(StatusCodes.BAD_GATEWAY).json(otpRes);
       return;
@@ -246,7 +252,7 @@ export const register = async (req: Request, res: Response): Promise<void> => {
       email,
     });
   } catch (error) {
-    console.error("Error in register:", error);
+    console.error("Authentication operation failed: register");
     res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({
       success: false,
       message: "An error occurred during registration",
@@ -261,7 +267,9 @@ export const verifyOtp = async (req: Request, res: Response): Promise<void> => {
   try {
     if (!isDbConnected(res)) return;
 
-    const parsed = verifyOtpSchema.safeParse(req.body);
+    const parsed = (
+      res.locals.patientMobile ? patientVerification : verifyOtpSchema
+    ).safeParse(req.body);
     if (!parsed.success) {
       res.status(StatusCodes.BAD_REQUEST).json({
         success: false,
@@ -273,12 +281,7 @@ export const verifyOtp = async (req: Request, res: Response): Promise<void> => {
 
     const { email, otp } = parsed.data;
 
-    const hashedOtp = crypto.createHash("sha256").update(otp).digest("hex");
-    const otpRecord = await OTP.findOne({
-      email,
-      otp: hashedOtp,
-      purpose: "email_verification",
-    });
+    const otpRecord = await consumeOtp(email, otp, "email_verification");
     if (!otpRecord) {
       res.status(StatusCodes.BAD_REQUEST).json({
         success: false,
@@ -287,21 +290,37 @@ export const verifyOtp = async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
-    // Mark user as verified
-    const user = await User.findOne({ email });
+    // A delayed resend must not turn into a passwordless login after verification.
+    const user = await User.findOneAndUpdate(
+      {
+        email,
+        isEmailVerified: false,
+        ...(res.locals.patientMobile
+          ? { role: { $in: [UserRole.USER, UserRole.PATIENT] } }
+          : {}),
+      },
+      { $set: { isEmailVerified: true } },
+      { new: true },
+    );
     if (!user) {
-      res.status(StatusCodes.NOT_FOUND).json({
+      res.status(StatusCodes.BAD_REQUEST).json({
         success: false,
-        message: "User account not found",
+        message: "Invalid or expired OTP code. Please request a new one.",
       });
       return;
     }
 
-    user.isEmailVerified = true;
-    await user.save();
-
-    // Delete used OTP
-    await OTP.deleteMany({ email, purpose: "email_verification" });
+    if (res.locals.patientMobile) {
+      const session = await startSession(user);
+      if (!session) {
+        res
+          .status(403)
+          .json({ success: false, message: "Use a patient account." });
+        return;
+      }
+      res.json(session);
+      return;
+    }
 
     // Issue JWT token
     const normalizedRole = normalizeUserRole(user.role);
@@ -318,7 +337,7 @@ export const verifyOtp = async (req: Request, res: Response): Promise<void> => {
       user: serializeAuthUser(user),
     });
   } catch (error) {
-    console.error("Error in verifyOtp:", error);
+    console.error("Authentication operation failed: verifyOtp");
     res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({
       success: false,
       message: "An error occurred during OTP verification",
@@ -344,39 +363,20 @@ export const resendOtp = async (req: Request, res: Response): Promise<void> => {
 
     const { email } = parsed.data;
 
-    const user = await User.findOne({ email });
-    if (!user) {
-      res.status(StatusCodes.NOT_FOUND).json({
-        success: false,
-        message: "User account not found",
-      });
-      return;
+    const pending = await User.exists({ email, isEmailVerified: false });
+    if (pending) {
+      const result = await issueOtp(email, "email_verification");
+      if (!result.success) {
+        res.status(StatusCodes.BAD_GATEWAY).json(result);
+        return;
+      }
     }
-    if (user.isEmailVerified) {
-      res.status(StatusCodes.BAD_REQUEST).json({
-        success: false,
-        message: "This email is already verified. Please log in.",
-      });
-      return;
-    }
-
-    const otpCode = generate6DigitOtp();
-    await OTP.deleteMany({ email, purpose: "email_verification" });
-    const hashedOtp = crypto.createHash("sha256").update(otpCode).digest("hex");
-    await OTP.create({ email, otp: hashedOtp, purpose: "email_verification" });
-
-    const otpRes = await sendOtpOrRespond(email, otpCode);
-    if (!otpRes.success) {
-      res.status(StatusCodes.BAD_GATEWAY).json(otpRes);
-      return;
-    }
-
     res.status(StatusCodes.OK).json({
       success: true,
-      message: "A new 6-digit OTP code has been sent to your email.",
+      message: "If verification is pending, a new code has been sent.",
     });
   } catch (error) {
-    console.error("Error in resendOtp:", error);
+    console.error("Authentication operation failed: resendOtp");
     res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({
       success: false,
       message: "Failed to resend OTP",
@@ -414,12 +414,7 @@ export const forgotPassword = async (
       return;
     }
 
-    const otpCode = generate6DigitOtp();
-    await OTP.deleteMany({ email, purpose: "password_reset" });
-    const hashedOtp = crypto.createHash("sha256").update(otpCode).digest("hex");
-    await OTP.create({ email, otp: hashedOtp, purpose: "password_reset" });
-
-    const otpRes = await sendOtpOrRespond(email, otpCode, "password_reset");
+    const otpRes = await issueOtp(email, "password_reset");
     if (!otpRes.success) {
       res.status(StatusCodes.BAD_GATEWAY).json(otpRes);
       return;
@@ -431,7 +426,7 @@ export const forgotPassword = async (
         "If an account exists for this email, a reset code has been sent.",
     });
   } catch (error) {
-    console.error("Error in forgotPassword:", error);
+    console.error("Authentication operation failed: forgotPassword");
     res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({
       success: false,
       message: "Failed to send password reset code",
@@ -449,7 +444,9 @@ export const resetPassword = async (
   try {
     if (!isDbConnected(res)) return;
 
-    const parsed = resetPasswordSchema.safeParse(req.body);
+    const parsed = (
+      res.locals.patientMobile ? patientRecovery : resetPasswordSchema
+    ).safeParse(req.body);
     if (!parsed.success) {
       res.status(StatusCodes.BAD_REQUEST).json({
         success: false,
@@ -460,12 +457,7 @@ export const resetPassword = async (
     }
 
     const { email, otp, password } = parsed.data;
-    const hashedOtp = crypto.createHash("sha256").update(otp).digest("hex");
-    const otpRecord = await OTP.findOne({
-      email,
-      otp: hashedOtp,
-      purpose: "password_reset",
-    });
+    const otpRecord = await consumeOtp(email, otp, "password_reset");
     if (!otpRecord) {
       res.status(StatusCodes.BAD_REQUEST).json({
         success: false,
@@ -483,9 +475,17 @@ export const resetPassword = async (
       return;
     }
 
-    user.password = await bcrypt.hash(password, 10);
-    await user.save();
-    await OTP.deleteMany({ email, purpose: "password_reset" });
+    await User.updateOne(
+      { _id: user._id },
+      {
+        $set: { password: await bcrypt.hash(password, 10) },
+        $inc: { tokenVersion: 1 },
+      },
+    );
+    await Promise.all([
+      OTP.deleteMany({ email }),
+      MobileSession.deleteMany({ user: user._id }),
+    ]);
 
     res.status(StatusCodes.OK).json({
       success: true,
@@ -493,7 +493,7 @@ export const resetPassword = async (
         "Password reset successfully. Please sign in with your new password.",
     });
   } catch (error) {
-    console.error("Error in resetPassword:", error);
+    console.error("Authentication operation failed: resetPassword");
     res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({
       success: false,
       message: "Failed to reset password",
@@ -508,7 +508,9 @@ export const login = async (req: Request, res: Response): Promise<void> => {
   try {
     if (!isDbConnected(res)) return;
 
-    const parsed = loginSchema.safeParse(req.body);
+    const parsed = (
+      res.locals.patientMobile ? patientLogin : loginSchema
+    ).safeParse(req.body);
     if (!parsed.success) {
       res.status(StatusCodes.BAD_REQUEST).json({
         success: false,
@@ -537,21 +539,20 @@ export const login = async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
+    if (
+      res.locals.patientMobile &&
+      ![UserRole.USER, UserRole.PATIENT].includes(user.role)
+    ) {
+      res
+        .status(403)
+        .json({ success: false, message: "Use a patient account." });
+      return;
+    }
+
     // Require email verification
     if (!user.isEmailVerified) {
       // Re-send OTP automatically
-      const otpCode = generate6DigitOtp();
-      await OTP.deleteMany({ email, purpose: "email_verification" });
-      const hashedOtp = crypto
-        .createHash("sha256")
-        .update(otpCode)
-        .digest("hex");
-      await OTP.create({
-        email,
-        otp: hashedOtp,
-        purpose: "email_verification",
-      });
-      const otpRes = await sendOtpOrRespond(email, otpCode);
+      const otpRes = await issueOtp(email, "email_verification");
       if (!otpRes.success) {
         res.status(StatusCodes.BAD_GATEWAY).json(otpRes);
         return;
@@ -566,6 +567,18 @@ export const login = async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
+    if (res.locals.patientMobile) {
+      const session = await startSession(user);
+      if (!session) {
+        res
+          .status(403)
+          .json({ success: false, message: "Use a patient account." });
+        return;
+      }
+      await logAudit("user:" + user.id, "Mobile sign-in", "patient-mobile");
+      res.json(session);
+      return;
+    }
     const normalizedRole = normalizeUserRole(user.role);
     const token = generateToken(
       user._id.toString(),
@@ -576,7 +589,7 @@ export const login = async (req: Request, res: Response): Promise<void> => {
     await logAudit(
       `user:${user._id.toString().slice(-6)}`,
       "Successful password login",
-      `email:${user.email}`,
+      "account",
       "info",
     );
 
@@ -587,7 +600,7 @@ export const login = async (req: Request, res: Response): Promise<void> => {
       user: serializeAuthUser(user),
     });
   } catch (error) {
-    console.error("Error in login:", error);
+    console.error("Authentication operation failed: login");
     res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({
       success: false,
       message: "An error occurred during login",
@@ -610,7 +623,9 @@ export const getMe = async (req: Request, res: Response): Promise<void> => {
 
     res.status(StatusCodes.OK).json({
       success: true,
-      user: serializeAuthUser(req.user),
+      user: req.mobileSessionId
+        ? await identity(req.user)
+        : serializeAuthUser(req.user),
     });
   } catch (error) {
     res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({

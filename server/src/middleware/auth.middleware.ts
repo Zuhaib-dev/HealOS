@@ -1,5 +1,8 @@
 import { Request, Response, NextFunction } from "express";
+import { API_PREFIX } from "@healos/shared";
 import jwt from "jsonwebtoken";
+import { MobileSession } from "../models/mobile-session.model.js";
+import { mobileEligible } from "../services/mobile-session.service.js";
 import { StatusCodes } from "http-status-codes";
 import { envConfig } from "../config/env";
 import { User, IUser, UserRole } from "../models";
@@ -9,6 +12,7 @@ declare global {
   namespace Express {
     interface Request {
       user?: IUser;
+      mobileSessionId?: string;
     }
   }
 }
@@ -17,6 +21,8 @@ interface JwtPayload {
   userId: string;
   role: UserRole;
   tokenVersion?: number;
+  sid?: string;
+  aud?: string;
 }
 
 export const verifyToken = async (
@@ -42,7 +48,18 @@ export const verifyToken = async (
       return;
     }
 
-    const decoded = jwt.verify(token, envConfig.JWT_SECRET) as JwtPayload;
+    const decoded = jwt.verify(token, envConfig.JWT_SECRET, {
+      algorithms: ["HS256"],
+    }) as JwtPayload;
+    if (
+      !decoded.userId ||
+      (decoded.aud && decoded.aud !== "healos-patient") ||
+      Boolean(decoded.sid) !== Boolean(decoded.aud)
+    ) {
+      res.status(401).json({ success: false, message: "Invalid session." });
+      return;
+    }
+    res.set("Cache-Control", "private, no-store");
 
     const user = await User.findById(decoded.userId).select("-password");
 
@@ -63,6 +80,36 @@ export const verifyToken = async (
       return;
     }
 
+    if (decoded.sid) {
+      if (
+        !mobileEligible(user) ||
+        user.role !== decoded.role ||
+        !(await MobileSession.exists({
+          _id: decoded.sid,
+          user: user._id,
+          tokenVersion: user.tokenVersion,
+          expiresAt: { $gt: new Date() },
+        }))
+      ) {
+        res
+          .status(401)
+          .json({ success: false, message: "Please sign in again." });
+        return;
+      }
+      req.mobileSessionId = decoded.sid;
+      // Grant the native client only the two protected operations it currently uses.
+      const route = req.method + " " + req.baseUrl + req.path;
+      if (
+        route !== "GET " + API_PREFIX + "/auth/me" &&
+        route !== "PUT " + API_PREFIX + "/onboarding/patient-profile"
+      ) {
+        res.status(403).json({
+          success: false,
+          message: "Operation unavailable for mobile sessions.",
+        });
+        return;
+      }
+    }
     req.user = user;
     next();
   } catch (error) {

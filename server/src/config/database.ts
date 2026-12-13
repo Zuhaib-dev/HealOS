@@ -6,7 +6,7 @@ import { envConfig } from "./env.js";
 
 export const connectDB = async (): Promise<void> => {
   try {
-    const conn = await mongoose.connect(envConfig.MONGODB_URI, {
+    await mongoose.connect(envConfig.MONGODB_URI, {
       // Connection pool settings for production readiness
       maxPoolSize: 10,
       minPoolSize: 2,
@@ -14,13 +14,11 @@ export const connectDB = async (): Promise<void> => {
       socketTimeoutMS: 45000,
     });
 
-    console.log(
-      `✅ MongoDB connected: ${conn.connection.host}/${conn.connection.name}`,
-    );
+    console.log("MongoDB connected");
 
     // Connection event listeners
     mongoose.connection.on("error", (err) => {
-      console.error("❌ MongoDB connection error:", err);
+      console.error("MongoDB connection error", err.name);
     });
 
     mongoose.connection.on("disconnected", () => {
@@ -32,8 +30,8 @@ export const connectDB = async (): Promise<void> => {
     });
   } catch (error) {
     console.error(
-      "⚠️ MongoDB connection failed. Will retry when database is available:",
-      error,
+      "MongoDB connection failed",
+      error instanceof Error ? error.name : "unknown",
     );
   }
 };

@@ -31,7 +31,9 @@ export const initSocketIO = (server: HttpServer): Server => {
             token,
             envConfig.JWT_SECRET as string,
           ) as any;
-          socket.data.user = decoded;
+          // Native sessions are REST-only and must never become socket identities.
+          if (!decoded.sid && !decoded.aud && decoded.userId)
+            socket.data.user = decoded;
         }
       }
     } catch (err) {

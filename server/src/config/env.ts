@@ -11,19 +11,20 @@ const serverRoot =
 const repoRoot = fs.existsSync(path.join(serverRoot, "package.json"))
   ? path.dirname(serverRoot)
   : cwd;
-const originalEnvKeys = new Set(Object.keys(process.env));
+if (process.env.NODE_ENV !== "test") {
+  const originalEnvKeys = new Set(Object.keys(process.env));
 
-dotenv.config({ path: path.join(repoRoot, ".env") });
+  dotenv.config({ path: path.join(repoRoot, ".env") });
 
-const serverEnv = dotenv.config({ path: path.join(serverRoot, ".env") });
-if (serverEnv.parsed) {
-  for (const [key, value] of Object.entries(serverEnv.parsed)) {
-    if (!originalEnvKeys.has(key)) {
-      process.env[key] = value;
+  const serverEnv = dotenv.config({ path: path.join(serverRoot, ".env") });
+  if (serverEnv.parsed) {
+    for (const [key, value] of Object.entries(serverEnv.parsed)) {
+      if (!originalEnvKeys.has(key)) {
+        process.env[key] = value;
+      }
     }
   }
 }
-
 import { z } from "zod";
 
 const DEFAULT_MONGO_URI = "mongodb://127.0.0.1:27017/healos";
@@ -46,6 +47,7 @@ const envSchema = z
 
     // JWT
     JWT_SECRET: z.string().default(DEV_JWT_SECRET),
+    MOBILE_SESSION_DAYS: z.coerce.number().int().min(1).max(90).default(30),
     JWT_EXPIRES_IN: z.string().default("7d"),
     JWT_REFRESH_SECRET: z.string().default(DEV_REFRESH_SECRET),
     JWT_REFRESH_EXPIRES_IN: z.string().default("30d"),
@@ -79,7 +81,11 @@ const envSchema = z
   .superRefine((env, ctx) => {
     if (env.NODE_ENV !== "production") return;
 
-    if (env.JWT_SECRET === DEV_JWT_SECRET || env.JWT_SECRET.length < 32) {
+    if (
+      env.JWT_SECRET === DEV_JWT_SECRET ||
+      env.JWT_SECRET === "your-super-secret-jwt-key-change-this" ||
+      env.JWT_SECRET.length < 32
+    ) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["JWT_SECRET"],
@@ -89,13 +95,15 @@ const envSchema = z
 
     if (
       env.JWT_REFRESH_SECRET === DEV_REFRESH_SECRET ||
+      env.JWT_REFRESH_SECRET === "your-refresh-token-secret-change-this" ||
+      env.JWT_REFRESH_SECRET === env.JWT_SECRET ||
       env.JWT_REFRESH_SECRET.length < 32
     ) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["JWT_REFRESH_SECRET"],
         message:
-          "JWT_REFRESH_SECRET must be set to a strong production secret.",
+          "JWT_REFRESH_SECRET must be strong and different from JWT_SECRET.",
       });
     }
 

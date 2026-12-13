@@ -30,7 +30,7 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
-      - name: Test mobile connection handling
+      - name: Test mobile authentication and connection handling
         run: npm test --workspace @healos/mobile-patient
 
       - name: Bundle patient app for Android and iOS

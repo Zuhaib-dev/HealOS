@@ -1,3 +1,7 @@
+import { patientOnboarding } from "@healos/shared";
+import { generateToken } from "../services/auth.service.js";
+import { startSession } from "../services/mobile-session.service.js";
+import { MobileSession } from "../models/mobile-session.model.js";
 import { Request, Response } from "express";
 import { StatusCodes } from "http-status-codes";
 import {
@@ -55,55 +59,95 @@ export const updatePatientProfile = async (
   res: Response,
 ): Promise<void> => {
   try {
-    const userId = req.user?._id;
-    const parsed = updatePatientProfileSchema.safeParse(req.body);
-
+    const user = req.user!;
+    const mobile = Boolean(req.mobileSessionId);
+    const parsed = (
+      mobile ? patientOnboarding : updatePatientProfileSchema
+    ).safeParse(req.body);
     if (!parsed.success) {
-      res.status(StatusCodes.BAD_REQUEST).json({
+      res
+        .status(400)
+        .json({ success: false, message: "Invalid patient profile data" });
+      return;
+    }
+    if (
+      !user.isEmailVerified ||
+      ![UserRole.USER, UserRole.PATIENT].includes(user.role)
+    ) {
+      res.status(403).json({
         success: false,
-        message: "Invalid patient profile data",
-        errors: parsed.error.format(),
+        message: "A verified patient account is required.",
       });
       return;
     }
 
-    let profile = await PatientProfile.findOne({ user: userId });
-    if (!profile) {
-      profile = new PatientProfile({ user: userId });
-    }
-
-    Object.assign(profile, parsed.data);
-    profile.isComplete = true;
-    await profile.save();
-
-    const userObj = await User.findById(userId);
-    if (userObj) {
-      if (userObj.role === UserRole.USER) {
-        userObj.role = UserRole.PATIENT;
-        emitUserRoleUpdated(userObj._id.toString(), UserRole.PATIENT);
+    // Native access is limited to initial setup. The unique user index also
+    // prevents two concurrent submissions from replacing a completed record.
+    const initialSetup = mobile && user.role === UserRole.PATIENT;
+    const profile = await PatientProfile.findOneAndUpdate(
+      {
+        user: user._id,
+        ...(initialSetup ? { isComplete: { $ne: true } } : {}),
+      },
+      { $set: { ...parsed.data, isComplete: true } },
+      { upsert: true, new: true, runValidators: true },
+    );
+    let account = user;
+    let token: string | undefined;
+    if (user.role === UserRole.USER) {
+      const promoted = await User.findOneAndUpdate(
+        { _id: user._id, role: UserRole.USER, tokenVersion: user.tokenVersion },
+        { $set: { role: UserRole.PATIENT }, $inc: { tokenVersion: 1 } },
+        { new: true },
+      );
+      if (!promoted) {
+        res
+          .status(401)
+          .json({ success: false, message: "Please sign in again." });
+        return;
       }
-      if (parsed.data.emergencyPhone) {
-        userObj.phone = parsed.data.emergencyPhone;
-      }
-      await userObj.save();
+      account = promoted;
+      await MobileSession.deleteMany({
+        user: user._id,
+        tokenVersion: user.tokenVersion,
+      });
+      if (!mobile)
+        token = generateToken(account.id, account.role, account.tokenVersion);
+      emitUserRoleUpdated(account.id, UserRole.PATIENT);
     }
-
     emitAdminDataChanged(
       ["patients", "users", "roles"],
       "patient_profile_updated",
     );
-
-    res.status(StatusCodes.OK).json({
+    await logAudit("user:" + user.id, "Patient profile saved", "self");
+    if (mobile) {
+      // Replace this device's session, even for an existing incomplete patient.
+      await MobileSession.deleteOne({ _id: req.mobileSessionId });
+      res.json(await startSession(account));
+      return;
+    }
+    res.json({
       success: true,
       message: "Patient health profile updated successfully",
       profile,
+      token,
     });
   } catch (error) {
-    console.error("Error in updatePatientProfile:", error);
-    res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({
-      success: false,
-      message: "Server error while updating patient profile",
-    });
+    if (
+      req.mobileSessionId &&
+      error instanceof Error &&
+      "code" in error &&
+      error.code === 11000
+    ) {
+      res.status(409).json({
+        success: false,
+        message: "Please check your current profile status.",
+      });
+      return;
+    }
+    res
+      .status(500)
+      .json({ success: false, message: "Unable to update patient profile." });
   }
 };
 
@@ -272,6 +316,7 @@ export const approveRequest = async (
     const user = await User.findById(profile.user);
     if (user) {
       user.role = profile.requestedRole;
+      user.tokenVersion = (user.tokenVersion ?? 0) + 1;
       await user.save();
       emitUserRoleUpdated(user._id.toString(), profile.requestedRole);
     }

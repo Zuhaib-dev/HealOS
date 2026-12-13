@@ -41,7 +41,7 @@ import {
 
 export default function OnboardingPage() {
   const router = useRouter();
-  const { isAuthenticated, user, updateUser } = useAuthStore();
+  const { isAuthenticated, user, setAuth } = useAuthStore();
 
   const [activeTab, setActiveTab] = useState<"patient" | "clinician">(
     "patient",
@@ -67,8 +67,6 @@ export default function OnboardingPage() {
   // Patient Profile State
   const [patientData, setPatientData] = useState<PatientProfileData>({
     dob: "",
-    gender: "MALE",
-    bloodGroup: "O+",
     emergencyPhone: "",
     emergencyContactName: "",
     allergies: [],
@@ -99,22 +97,17 @@ export default function OnboardingPage() {
           setPatientData({
             ...patRes.profile,
             dob: patRes.profile.dob || "",
-            gender: patRes.profile.gender || "MALE",
-            bloodGroup: patRes.profile.bloodGroup || "O+",
-            emergencyPhone: patRes.profile.emergencyPhone || user.phone || "",
+            gender: patRes.profile.gender,
+            bloodGroup: patRes.profile.bloodGroup,
+            emergencyPhone: patRes.profile.emergencyPhone || "",
             emergencyContactName: patRes.profile.emergencyContactName || "",
             allergies: patRes.profile.allergies || [],
             medicalHistory: patRes.profile.medicalHistory || "",
             address: patRes.profile.address || "",
           });
-        } else if (user.phone) {
-          setPatientData((prev) => ({
-            ...prev,
-            emergencyPhone: user.phone || "",
-          }));
         }
-      } catch (err) {
-        console.error("Failed to load onboarding status", err);
+      } catch {
+        toast.error("Unable to load your profile. Please try again.");
       } finally {
         setLoadingStatus(false);
       }
@@ -134,7 +127,7 @@ export default function OnboardingPage() {
           "Patient Account & Health Profile saved! Redirecting to Patient Portal...",
         );
         setPatientData(res.profile);
-        updateUser({ phone: patientData.emergencyPhone });
+        if (res.token && user) setAuth({ ...user, role: "PATIENT" }, res.token);
         setTimeout(() => {
           router.push("/patient");
         }, 1000);
@@ -311,7 +304,7 @@ export default function OnboardingPage() {
                   </Label>
                   <select
                     id="pat-gender"
-                    value={patientData.gender}
+                    value={patientData.gender ?? ""}
                     onChange={(e) =>
                       setPatientData((p) => ({
                         ...p,
@@ -320,6 +313,9 @@ export default function OnboardingPage() {
                     }
                     className="w-full h-10 px-3 rounded-md border border-input bg-background text-sm font-sans focus:outline-none focus:ring-1 focus:ring-ring"
                   >
+                    <option value="" disabled>
+                      Choose if known
+                    </option>
                     <option value="MALE">Male</option>
                     <option value="FEMALE">Female</option>
                     <option value="OTHER">Other / Prefer not to say</option>
@@ -335,7 +331,7 @@ export default function OnboardingPage() {
                   </Label>
                   <select
                     id="pat-blood"
-                    value={patientData.bloodGroup}
+                    value={patientData.bloodGroup ?? ""}
                     onChange={(e) =>
                       setPatientData((p) => ({
                         ...p,
@@ -344,6 +340,9 @@ export default function OnboardingPage() {
                     }
                     className="w-full h-10 px-3 rounded-md border border-input bg-background text-sm font-mono focus:outline-none focus:ring-1 focus:ring-ring"
                   >
+                    <option value="" disabled>
+                      Choose if known
+                    </option>
                     {["A+", "A-", "B+", "B-", "O+", "O-", "AB+", "AB-"].map(
                       (bg) => (
                         <option key={bg} value={bg}>

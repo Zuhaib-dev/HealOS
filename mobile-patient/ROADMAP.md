@@ -6,6 +6,10 @@ Architecture review and implementation roadmap · 13 December 2026 · baseline `
 
 This review follows the checked-in web client, Express handlers, models and tests. It makes no claims about deployed indexes, provider settings, measured performance or regulatory compliance. Use synthetic accounts and an isolated database until the privacy and release checks below pass.
 
+## Implementation status
+
+Phases 0 and 1 have an Expo preview and automated checks. The [setup guide](./README.md) describes the current API, account flows and phone connection. Device checks for lock, process death, reinstall and account switching and a test of mail delivery are still required before a patient pilot. The architecture findings below record the original baseline for planning.
+
 ## How the mobile app fits
 
 ```mermaid
@@ -24,7 +28,7 @@ flowchart LR
 - **API boundary.** [Express](../server/src/app.ts) mounts [domain routes](../server/src/routes/index.ts) at `/api/v1`. `GET /health` sits outside that prefix and reports process liveness even before MongoDB connects. Use it solely for a manual connection check. The [Next.js appointments handler](../client/src/app/api/v1/appointments/route.ts) serves sample data. Mobile must call Express directly. All database access, authorization, pricing, time slots and third-party credentials stay on the server.
 - **Reuse boundary.** Keep the web [query key pattern](../client/src/hooks/use-patient-lists.ts) and [visual identity](../client/src/components/brand/heal-os-logo.tsx). The [Axios client](../client/src/lib/api-client.ts), [persisted store](../client/src/store/use-auth-store.ts), NextAuth, DOM downloads and web panels assume a browser. Give native its own session, transport and UI. Add feature folders as screens land, with thin navigation, a single session owner, a cancellable typed transport and in-memory TanStack Query for authenticated reads.
 
-## What the API actually does
+## API behavior at the original baseline
 
 Paths below are relative to `/api/v1`. Validate responses against additive, versioned Zod schemas in `@healos/shared`, starting with auth and next visit. Preserve existing web response shapes during migration.
 

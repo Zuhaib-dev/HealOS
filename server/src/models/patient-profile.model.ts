@@ -3,7 +3,7 @@ import mongoose, { Schema, Document } from "mongoose";
 export interface IPatientProfile extends Document {
   user: mongoose.Types.ObjectId;
   dob?: string;
-  gender?: "MALE" | "FEMALE";
+  gender?: "MALE" | "FEMALE" | "OTHER";
   bloodGroup?: "A+" | "A-" | "B+" | "B-" | "O+" | "O-" | "AB+" | "AB-";
   emergencyPhone?: string;
   emergencyContactName?: string;
@@ -28,7 +28,7 @@ const patientProfileSchema = new Schema<IPatientProfile>(
       unique: true,
     },
     dob: { type: String },
-    gender: { type: String, enum: ["MALE", "FEMALE"] },
+    gender: { type: String, enum: ["MALE", "FEMALE", "OTHER"] },
     bloodGroup: {
       type: String,
       enum: ["A+", "A-", "B+", "B-", "O+", "O-", "AB+", "AB-"],

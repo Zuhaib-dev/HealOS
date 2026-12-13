@@ -28,7 +28,7 @@ export interface ProfessionalProfileData {
 export interface PatientProfileData {
   _id?: string;
   dob?: string;
-  gender?: "MALE" | "FEMALE";
+  gender?: "MALE" | "FEMALE" | "OTHER";
   bloodGroup?: "A+" | "A-" | "B+" | "B-" | "O+" | "O-" | "AB+" | "AB-";
   emergencyPhone?: string;
   emergencyContactName?: string;
@@ -58,6 +58,7 @@ export const updatePatientProfileApi = async (
     success: boolean;
     message: string;
     profile: PatientProfileData;
+    token?: string;
   }>("/onboarding/patient-profile", payload);
   return response.data;
 };

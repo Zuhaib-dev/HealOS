@@ -1,7 +1,7 @@
 // ============================================
 // HealOS Server — Application Entry Point
 // ============================================
-import "dotenv/config";
+import "./config/env.js";
 import * as Sentry from "@sentry/node";
 import dns from "node:dns";
 // Render IPv6 workaround for Nodemailer and other outbound requests
@@ -47,7 +47,17 @@ app.use(
   }),
 );
 app.use(compression());
-app.use(morgan(envConfig.NODE_ENV === "production" ? "combined" : "dev"));
+// Keep request targets, identifiers and query strings out of access logs.
+app.use(
+  morgan(":method :status :response-time ms", {
+    skip: () => envConfig.NODE_ENV === "test",
+  }),
+);
+app.use(
+  [API_PREFIX + "/auth", API_PREFIX + "/onboarding"],
+  express.json({ limit: "32kb" }),
+  express.urlencoded({ extended: false, limit: "32kb" }),
+);
 app.use(express.json({ limit: "10mb" }));
 app.use(express.urlencoded({ extended: true, limit: "10mb" }));
 
@@ -105,20 +115,23 @@ const server = http.createServer(app);
 initSocketIO(server);
 
 const startServer = async () => {
-  server.listen(envConfig.PORT, () => {
-    console.log(`\n🏥 ${APP_NAME} Server v${APP_VERSION}`);
-    console.log(`🌍 Environment: ${envConfig.NODE_ENV}`);
-    console.log(`🚀 Server running on: http://localhost:${envConfig.PORT}`);
-    console.log(
-      `📡 API available at: http://localhost:${envConfig.PORT}${API_PREFIX}`,
-    );
-    console.log(
-      `⚡ Realtime Socket.IO active at: ws://localhost:${envConfig.PORT}`,
-    );
-    console.log(
-      `❤️  Health check: http://localhost:${envConfig.PORT}/health\n`,
-    );
-  });
+  server.listen(
+    { port: envConfig.PORT, host: process.env.HEALOS_BIND_HOST },
+    () => {
+      console.log(`\n🏥 ${APP_NAME} Server v${APP_VERSION}`);
+      console.log(`🌍 Environment: ${envConfig.NODE_ENV}`);
+      console.log(`🚀 Server running on: http://localhost:${envConfig.PORT}`);
+      console.log(
+        `📡 API available at: http://localhost:${envConfig.PORT}${API_PREFIX}`,
+      );
+      console.log(
+        `⚡ Realtime Socket.IO active at: ws://localhost:${envConfig.PORT}`,
+      );
+      console.log(
+        `❤️  Health check: http://localhost:${envConfig.PORT}/health\n`,
+      );
+    },
+  );
 
   try {
     await connectDB();

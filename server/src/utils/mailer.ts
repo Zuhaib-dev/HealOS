@@ -159,54 +159,19 @@ export const sendOtpEmail = async (
         </div>
       </div>
     `;
-    const logAction = isPasswordReset
-      ? "Password reset OTP"
-      : "Verification OTP";
     const subject = isPasswordReset
-      ? `[HealOS] Your Password Reset Code: ${otp}`
-      : `[HealOS] Your Verification Code: ${otp}`;
-
-    if (isGmailApiConfigured) {
+      ? "HealOS password reset"
+      : "Verify your HealOS email";
+    if (isGmailApiConfigured)
       await sendWithGmailApi(email, subject, htmlContent);
-      console.log(`✅ ${logAction} sent to ${email} via Gmail API`);
-      return true;
-    }
-
-    if (envConfig.RESEND_API_KEY) {
+    else if (envConfig.RESEND_API_KEY)
       await sendWithResend(email, subject, htmlContent);
-      console.log(`✅ ${logAction} sent to ${email} via Resend`);
-      return true;
-    }
-
-    // If email credentials aren't set in dev, log to console as fallback
-    if (!isSmtpConfigured) {
-      if (envConfig.NODE_ENV === "production") {
-        console.error(
-          "❌ Email delivery is not configured. Set Gmail API, RESEND_API_KEY, or SMTP credentials.",
-        );
-        return false;
-      }
-
-      console.log(`\n==========================================`);
-      console.log(`📧 [DEV FALLBACK] OTP Code for ${email}: ${otp}`);
-      console.log(`==========================================\n`);
-      return true;
-    }
-
-    await sendWithSmtp(email, subject, htmlContent);
-
-    console.log(`✅ ${logAction} sent to ${email} via SMTP`);
+    else if (isSmtpConfigured) await sendWithSmtp(email, subject, htmlContent);
+    else return false;
     return true;
-  } catch (error) {
-    console.error("❌ Failed to send OTP email:", error);
-
-    if (envConfig.NODE_ENV !== "production") {
-      // Print fallback OTP in console so development is never blocked by email provider errors
-      console.log(`\n==========================================`);
-      console.log(`📧 [DEV EMERGENCY FALLBACK] OTP Code for ${email}: ${otp}`);
-      console.log(`==========================================\n`);
-    }
-
+  } catch {
+    // Provider errors may include recipient, message body or authorization data.
+    console.error("OTP delivery failed");
     return false;
   }
 };

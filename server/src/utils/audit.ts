@@ -17,7 +17,7 @@ export const logAudit = async (
       target,
       level,
     });
-  } catch (err) {
-    console.error("Failed to write audit log", err);
+  } catch {
+    console.error("Failed to write audit log");
   }
 };

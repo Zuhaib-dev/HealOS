@@ -1,122 +1,644 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  AppState,
+  KeyboardAvoidingView,
   Platform,
-  Pressable,
   ScrollView,
   StatusBar,
   StyleSheet,
+  Switch,
   Text,
   View,
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import { usePreventScreenCapture } from "expo-screen-capture";
+import {
+  patientEmail,
+  patientLogin,
+  patientRegistration,
+  patientVerification,
+  patientRecovery,
+  patientOnboarding,
+  type MobileIdentity,
+} from "@healos/shared";
 import { HealOSMark, Hospital } from "./Artwork";
-import { checkHealth, healthUrl } from "./health";
+import { Action, Field } from "./Form";
+import { apiOrigin, AuthError, PatientSession } from "./session";
+import { savedSession, vault, verifyDevice } from "./device";
+import { checkHealth } from "./health";
 
-const endpoint = healthUrl(
-  process.env.EXPO_PUBLIC_API_ORIGIN,
-  __DEV__ && (Platform.OS === "android" || Platform.OS === "ios")
-    ? Platform.OS
-    : null,
-);
+const origin = apiOrigin(process.env.EXPO_PUBLIC_API_ORIGIN, __DEV__);
+const idleLimit = 5 * 60_000;
 
-const messages = {
-  initial: "Check whether this device can reach your hospital’s HealOS server.",
-  checking: "Contacting the HealOS server…",
-  connected:
-    "The HealOS server responded. Patient sign-in is not available in this preview.",
-  failed: "We couldn’t reach HealOS. Check your connection and try again.",
-  unconfigured:
-    "This preview needs a valid hospital server address before it can connect.",
-};
+const screens = {
+  login: ["Welcome to HealOS", "Sign in to your patient account.", "Sign in"],
+  register: [
+    "Create an account",
+    "We’ll send a verification code to your email.",
+    "Send verification code",
+  ],
+  verify: [
+    "Check your email",
+    "Enter the six-digit verification code. It expires in 10 minutes.",
+    "Verify email",
+  ],
+  forgot: [
+    "Reset your password",
+    "Enter the email you use to sign in.",
+    "Request reset code",
+  ],
+  reset: [
+    "Choose a new password",
+    "If an account exists, a six-digit reset code has been sent. It expires in 10 minutes.",
+    "Change password",
+  ],
+  onboard: [
+    "Your patient profile",
+    "Enter your date of birth. You can also add an emergency contact.",
+    "Save profile",
+  ],
+  ready: [
+    "You’re signed in",
+    "Your patient profile is ready. You can safely sign out on this device.",
+    "Sign out",
+  ],
+  locked: [
+    "Session locked",
+    "Confirm your identity on this device to continue.",
+    "Unlock",
+  ],
+  help: [
+    "Check connection",
+    "Check whether your hospital’s HealOS server is available. No patient details are sent.",
+    "Check connection",
+  ],
+} as const;
+type Screen = keyof typeof screens;
+const passwordHint =
+  "Use at least 8 characters, including uppercase and lowercase letters, a number and a symbol. Maximum 72 bytes.";
 
-export function App() {
-  const [status, setStatus] = useState<keyof typeof messages>(
-    endpoint ? "initial" : "unconfigured",
+function messageFor(error: unknown, screen: Screen) {
+  if (!(error instanceof AuthError))
+    return "We couldn’t finish that request. Please try again.";
+  switch (error.status) {
+    case 0:
+      return __DEV__ && origin?.startsWith("http:")
+        ? "Can’t reach Express. Use a USB connection with port 5001 forwarded, or configure an HTTPS development API."
+        : "Can’t reach HealOS. Check your connection and try again.";
+    case 400:
+      return screen === "reset" || screen === "verify"
+        ? "Invalid or expired code. Request a new code."
+        : "Please check the information you entered.";
+    case 401:
+      return screen === "login"
+        ? "Check your email and password."
+        : "Your session expired. Please sign in again.";
+    case 403:
+      return "Please use a verified patient account.";
+    case 409:
+      return "Couldn’t create this account. Try signing in or resetting your password.";
+    case 429:
+      return "Too many attempts. Wait a few minutes and try again.";
+    case 507:
+      return "Couldn’t save this session securely. Sign in without remembering this device.";
+    default:
+      return "The service is unavailable. Please try again later.";
+  }
+}
+
+function PatientApp() {
+  usePreventScreenCapture();
+  const [session] = useState(() => new PatientSession(origin, vault));
+  const [screen, setScreen] = useState<Screen>("login");
+  const [starting, setStarting] = useState(true);
+  const [covered, setCovered] = useState(
+    AppState.currentState === "background",
   );
-  const current = useRef<AbortController | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
+  const [name, setName] = useState("");
+  const [dob, setDob] = useState("");
+  const [contact, setContact] = useState("");
+  const [phone, setPhone] = useState("");
+  const [remember, setRemember] = useState(false);
+  const lastAction = useRef(0);
+  const operation = useRef(0);
+  const working = useRef(false);
+  const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const authenticated = screen === "ready" || screen === "onboard";
 
-  useEffect(() => {
-    return () => {
-      current.current?.abort();
-      current.current = null;
-    };
+  const go = useCallback((next: Screen, info = "") => {
+    setScreen(next);
+    setNotice(info);
+    setError("");
+    setCode("");
+    setPassword("");
+    setName("");
+    setDob("");
+    setPhone("");
+    setContact("");
+    if (next !== "verify" && next !== "reset" && next !== "forgot") {
+      setEmail("");
+      setRemember(false);
+    }
+    lastAction.current = Date.now();
+    scroll.current?.scrollTo({ y: 0, animated: false });
   }, []);
 
-  async function connect() {
-    if (!endpoint || current.current) return;
-    const controller = new AbortController();
-    current.current = controller;
-    setStatus("checking");
-    const connected = await checkHealth(endpoint, controller);
-    if (current.current === controller) {
-      current.current = null;
-      setStatus(connected ? "connected" : "failed");
+  const exit = useCallback(
+    (lock = false, info = "") => {
+      operation.current++;
+      working.current = false;
+      setBusy(false);
+      if (lock && session.lock()) {
+        go("locked");
+        return;
+      }
+      go("login", info);
+      void session
+        .logout()
+        .catch(() =>
+          setError(
+            "Couldn’t remove saved access. Please clear the app’s data before sharing this device.",
+          ),
+        );
+    },
+    [go, session],
+  );
+
+  useEffect(() => {
+    lastAction.current = Date.now();
+    let active = true;
+    savedSession()
+      .then((saved) => {
+        if (active && saved) go("locked");
+      })
+      .catch(() => {
+        if (active)
+          setError("Secure storage is unavailable. Use a one-time sign-in.");
+      })
+      .finally(() => {
+        if (active) setStarting(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [go]);
+
+  useEffect(() => {
+    function checkIdle() {
+      if (Date.now() - lastAction.current < idleLimit) return false;
+      if (authenticated) exit(true, "Session timed out. Sign in again.");
+      else if (screen !== "locked" && !working.current) go("login");
+      return true;
+    }
+    const timer = setInterval(checkIdle, 15_000);
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state !== "active") {
+        setCovered(true);
+        if (
+          state === "background" &&
+          authenticated &&
+          !working.current &&
+          session.lock()
+        ) {
+          operation.current++;
+          go("locked");
+        }
+        return;
+      }
+      if (!checkIdle() && authenticated && !working.current) {
+        const id = operation.current;
+        void session
+          .me()
+          .then((user) => {
+            if (
+              id === operation.current &&
+              user.role === "PATIENT" &&
+              user.profileComplete &&
+              screen === "onboard"
+            )
+              go("ready");
+          })
+          .catch((reason) => {
+            if (id === operation.current)
+              exit(
+                !(reason instanceof AuthError && reason.status === 401),
+                "Please sign in again.",
+              );
+          });
+      }
+      setCovered(false);
+    });
+    return () => {
+      clearInterval(timer);
+      sub.remove();
+    };
+  }, [authenticated, screen, session, exit, go]);
+
+  function enter(user: MobileIdentity) {
+    go(user.role === "PATIENT" && user.profileComplete ? "ready" : "onboard");
+  }
+
+  async function submit(resend = false) {
+    if (working.current) return;
+    if (screen === "ready") {
+      exit();
+      return;
+    }
+    if (!origin) {
+      setError("This app needs a valid HTTPS server address.");
+      return;
+    }
+    const id = ++operation.current;
+    working.current = true;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    lastAction.current = Date.now();
+    try {
+      if (screen === "help") {
+        const live = await checkHealth(
+          origin + "/health",
+          new AbortController(),
+        );
+        if (id === operation.current) {
+          if (live) setNotice("The HealOS server responded.");
+          else setError(messageFor(new AuthError(0), screen));
+        }
+        return;
+      }
+      if (screen === "locked") {
+        if (!(await verifyDevice())) {
+          setError("Unlock cancelled. Try again or sign out.");
+          return;
+        }
+        if (id !== operation.current) return;
+        const user = await session.unlock();
+        if (id === operation.current) enter(user);
+        return;
+      }
+      if (screen === "onboard") {
+        const details = patientOnboarding.safeParse({
+          dob: dob.trim(),
+          emergencyContactName: contact.trim() || undefined,
+          emergencyPhone: phone.replace(/[\s()-]/g, "") || undefined,
+        });
+        if (!details.success) {
+          setError(
+            "Check your birth date (YYYY-MM-DD). For an emergency contact, enter both a name and a phone number of 7–15 digits, or leave both blank.",
+          );
+          return;
+        }
+        const user = await session.onboard(details.data);
+        if (id === operation.current) enter(user);
+        return;
+      }
+      const address = patientEmail.safeParse(email);
+      if (!address.success) {
+        setError("Enter a valid email address.");
+        return;
+      }
+      const identifier = { email: address.data };
+      if (screen === "forgot" || resend) {
+        await session.send(
+          screen === "verify" ? "resend-otp" : "forgot-password",
+          identifier,
+        );
+        if (id === operation.current)
+          go(
+            screen === "verify" ? "verify" : "reset",
+            resend ? "Check your inbox for a new code." : "",
+          );
+        return;
+      }
+      if (screen === "register") {
+        const registration = patientRegistration.safeParse({
+          ...identifier,
+          name,
+          password,
+        });
+        if (!registration.success) {
+          setError(
+            name.trim().length < 2 || name.trim().length > 100
+              ? "Enter your full name."
+              : passwordHint,
+          );
+          return;
+        }
+        await session.send("register", registration.data);
+        if (id === operation.current) go("verify");
+        return;
+      }
+      if (screen === "reset") {
+        const reset = patientRecovery.safeParse({
+          ...identifier,
+          otp: code,
+          password,
+        });
+        if (!reset.success) {
+          setError(code.length !== 6 ? "Enter all six digits." : passwordHint);
+          return;
+        }
+        await session.send("reset-password", reset.data);
+        if (id === operation.current)
+          go("login", "Password changed. Sign in with your new password.");
+        return;
+      }
+      const request =
+        screen === "login"
+          ? patientLogin.safeParse({ ...identifier, password })
+          : patientVerification.safeParse({ ...identifier, otp: code });
+      if (!request.success) {
+        setError(
+          screen === "login" ? "Enter your password." : "Enter all six digits.",
+        );
+        return;
+      }
+      if (remember && !(await verifyDevice())) {
+        setError("Approve device unlock or turn off remembered sign-in.");
+        return;
+      }
+      if (id !== operation.current) return;
+      const user = await session.signIn(
+        screen === "login" ? "login" : "verify-otp",
+        request.data,
+        remember,
+      );
+      if (id === operation.current) enter(user);
+    } catch (err) {
+      if (id !== operation.current) return;
+      if (err instanceof AuthError && err.verification && screen === "login") {
+        go("verify");
+        return;
+      }
+      if (
+        err instanceof AuthError &&
+        (err.status === 401 || err.status === 507) &&
+        (authenticated || screen === "locked")
+      ) {
+        exit(false, messageFor(err, screen));
+        return;
+      }
+      setError(messageFor(err, screen));
+    } finally {
+      if (id === operation.current) {
+        working.current = false;
+        setBusy(false);
+      }
     }
   }
 
-  const busy = status === "checking";
+  const [heading, description, action] = screens[screen];
+  const hasPassword =
+    screen === "login" || screen === "register" || screen === "reset";
+  const hasCode = screen === "verify" || screen === "reset";
   return (
-    <SafeAreaProvider>
+    <SafeAreaView
+      style={styles.screen}
+      onTouchStart={() => {
+        lastAction.current = Date.now();
+      }}
+    >
       <StatusBar barStyle="dark-content" />
-      <SafeAreaView style={styles.screen}>
-        <ScrollView contentContainerStyle={styles.page}>
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+      >
+        <ScrollView
+          ref={scroll}
+          contentContainerStyle={styles.page}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+        >
           <View style={styles.header}>
             <HealOSMark />
             <Text style={styles.brand}>HealOS</Text>
-            <Text style={styles.label}>PREVIEW</Text>
+            <Text style={styles.label}>PATIENT</Text>
           </View>
-          <View style={styles.main}>
-            <View style={styles.illustration}>
-              <Hospital />
-            </View>
-            <Text style={styles.label}>PATIENT PORTAL</Text>
-            <Text accessibilityRole="header" style={styles.heading}>
-              Welcome to HealOS
-            </Text>
-            <Text accessibilityLiveRegion="polite" style={styles.description}>
-              {messages[status]}
-            </Text>
-          </View>
-          {endpoint && (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ busy, disabled: busy }}
-              disabled={busy}
-              onPress={connect}
-              style={({ pressed }) => [
-                styles.button,
-                (pressed || busy) && styles.pressed,
-              ]}
-            >
-              {busy && <ActivityIndicator color="white" />}
-              <Text style={styles.buttonText}>
-                {busy
-                  ? "Checking…"
-                  : status === "initial"
-                    ? "Check connection"
-                    : "Check again"}
+          {starting ? (
+            <ActivityIndicator color="#12553F" />
+          ) : (
+            <View style={styles.body}>
+              {(screen === "ready" ||
+                screen === "locked" ||
+                screen === "help") && (
+                <View style={styles.illustration}>
+                  <Hospital />
+                </View>
+              )}
+              <Text accessibilityRole="header" style={styles.heading}>
+                {heading}
               </Text>
-            </Pressable>
+              <Text style={styles.description}>{description}</Text>
+              <View style={styles.fields} key={screen}>
+                {screen === "register" && (
+                  <Field
+                    label="Full name"
+                    value={name}
+                    onChangeText={setName}
+                    autoCapitalize="words"
+                    autoComplete="name"
+                    maxLength={100}
+                  />
+                )}
+                {(screen === "login" ||
+                  screen === "register" ||
+                  screen === "forgot") && (
+                  <Field
+                    label="Email address"
+                    keyboardType="email-address"
+                    autoComplete="email"
+                    value={email}
+                    onChangeText={setEmail}
+                    maxLength={254}
+                  />
+                )}
+                {hasCode && (
+                  <Field
+                    label="Email code"
+                    keyboardType="number-pad"
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                    value={code}
+                    onChangeText={(s) => setCode(s.replace(/\D/g, ""))}
+                  />
+                )}
+                {hasPassword && (
+                  <Field
+                    label={screen === "reset" ? "New password" : "Password"}
+                    secureTextEntry
+                    autoComplete={
+                      screen === "login" ? "current-password" : "new-password"
+                    }
+                    value={password}
+                    onChangeText={setPassword}
+                  />
+                )}
+                {hasPassword && screen !== "login" && (
+                  <Text style={styles.small}>{passwordHint}</Text>
+                )}
+                {screen === "onboard" && (
+                  <>
+                    <Field
+                      label="Date of birth"
+                      placeholder="YYYY-MM-DD"
+                      keyboardType="number-pad"
+                      value={dob}
+                      onChangeText={(s) =>
+                        setDob(
+                          s
+                            .replace(/\D/g, "")
+                            .slice(0, 8)
+                            .replace(/^(\d{4})(\d+)/, "$1-$2")
+                            .replace(/^(\d{4}-\d{2})(\d+)/, "$1-$2"),
+                        )
+                      }
+                    />
+                    <Field
+                      label="Emergency contact name (optional)"
+                      value={contact}
+                      autoCapitalize="words"
+                      maxLength={100}
+                      onChangeText={setContact}
+                    />
+                    <Field
+                      label="Emergency phone (optional)"
+                      value={phone}
+                      keyboardType="phone-pad"
+                      onChangeText={setPhone}
+                      maxLength={24}
+                    />
+                  </>
+                )}
+                {(screen === "login" || screen === "verify") && (
+                  <View style={styles.row}>
+                    <Text style={[styles.small, styles.flex]}>
+                      Remember me on this device{"\n"}Use device unlock to
+                      return.
+                    </Text>
+                    <Switch
+                      accessibilityLabel="Remember me with device unlock"
+                      value={remember}
+                      onValueChange={setRemember}
+                      disabled={busy}
+                      trackColor={{ true: "#12553F" }}
+                    />
+                  </View>
+                )}
+              </View>
+              {Boolean(error) && (
+                <Text
+                  accessibilityRole="alert"
+                  accessibilityLiveRegion="assertive"
+                  style={styles.error}
+                >
+                  {error}
+                </Text>
+              )}
+              {Boolean(notice) && (
+                <Text accessibilityLiveRegion="polite" style={styles.notice}>
+                  {notice}
+                </Text>
+              )}
+              <Action
+                label={action}
+                busy={busy}
+                onPress={() => void submit()}
+              />
+              {hasCode && (
+                <Action
+                  secondary
+                  disabled={busy}
+                  label="Send a new code"
+                  onPress={() => void submit(true)}
+                />
+              )}
+              {screen === "login" ? (
+                <>
+                  <View style={styles.row}>
+                    <Action
+                      secondary
+                      disabled={busy}
+                      label="Create account"
+                      onPress={() => go("register")}
+                    />
+                    <Action
+                      secondary
+                      disabled={busy}
+                      label="Forgot password?"
+                      onPress={() => go("forgot")}
+                    />
+                  </View>
+                  <Action
+                    secondary
+                    disabled={busy}
+                    label="Check connection"
+                    onPress={() => go("help")}
+                  />
+                </>
+              ) : (
+                screen !== "ready" && (
+                  <Action
+                    secondary
+                    disabled={busy}
+                    label={
+                      authenticated || screen === "locked"
+                        ? "Sign out"
+                        : "Back to sign in"
+                    }
+                    onPress={() =>
+                      authenticated || screen === "locked"
+                        ? exit()
+                        : go("login")
+                    }
+                  />
+                )
+              )}
+            </View>
           )}
-          <Text style={styles.footnote}>
-            This check sends no personal health information.
-          </Text>
         </ScrollView>
-      </SafeAreaView>
+      </KeyboardAvoidingView>
+      {covered && (
+        <View style={styles.cover} accessibilityViewIsModal>
+          <HealOSMark />
+          <Text style={styles.brand}>HealOS</Text>
+        </View>
+      )}
+    </SafeAreaView>
+  );
+}
+
+export function App() {
+  return (
+    <SafeAreaProvider>
+      <PatientApp />
     </SafeAreaProvider>
   );
 }
 
 const styles = StyleSheet.create({
+  flex: { flex: 1 },
   screen: { flex: 1, backgroundColor: "#F9F8EF" },
+  cover: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: "#F9F8EF",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+  },
   page: {
     flexGrow: 1,
-    alignSelf: "center",
     width: "100%",
-    maxWidth: 520,
+    maxWidth: 510,
+    alignSelf: "center",
     paddingHorizontal: 24,
-    paddingVertical: 20,
+    paddingVertical: 18,
   },
   header: {
     flexDirection: "row",
@@ -124,50 +646,36 @@ const styles = StyleSheet.create({
     gap: 8,
     flexWrap: "wrap",
   },
-  brand: { flexGrow: 1, color: "#103F33", fontSize: 24, fontWeight: "700" },
+  brand: {
+    fontSize: 24,
+    fontWeight: "700",
+    color: "#103F33",
+    marginRight: "auto",
+  },
   label: {
-    color: "#6F5722",
     fontSize: 12,
     fontWeight: "700",
+    color: "#6F5722",
     letterSpacing: 1.8,
   },
-  main: { flexGrow: 1, justifyContent: "center", paddingVertical: 36, gap: 12 },
-  illustration: { width: "100%", aspectRatio: 320 / 166, marginBottom: 24 },
+  body: { flexGrow: 1, justifyContent: "center", paddingVertical: 24, gap: 12 },
+  illustration: { width: "100%", aspectRatio: 320 / 166, marginBottom: 16 },
   heading: {
-    color: "#103F33",
-    fontSize: 34,
+    fontSize: 32,
     fontWeight: "700",
     letterSpacing: -1,
+    color: "#103F33",
   },
-  description: {
-    color: "#415E53",
-    fontSize: 17,
-    lineHeight: 25,
-    minHeight: 75,
-  },
-  button: {
+  description: { fontSize: 17, lineHeight: 25, color: "#415E53" },
+  fields: { gap: 16, marginVertical: 8 },
+  row: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
-    gap: 12,
-    minHeight: 56,
-    padding: 14,
-    borderRadius: 12,
-    backgroundColor: "#12553F",
+    justifyContent: "space-between",
+    flexWrap: "wrap",
+    gap: 6,
   },
-  pressed: { backgroundColor: "#0A392A" },
-  buttonText: {
-    flexShrink: 1,
-    color: "white",
-    fontSize: 17,
-    fontWeight: "600",
-    textAlign: "center",
-  },
-  footnote: {
-    marginTop: 14,
-    color: "#526B61",
-    textAlign: "center",
-    fontSize: 13,
-    lineHeight: 19,
-  },
+  small: { fontSize: 14, lineHeight: 21, color: "#415E53" },
+  error: { fontSize: 15, lineHeight: 22, color: "#952E23", marginBottom: 4 },
+  notice: { fontSize: 15, lineHeight: 22, color: "#12553F", marginBottom: 4 },
 });

@@ -3,7 +3,7 @@
 // ============================================
 import type { Request, Response, NextFunction } from "express";
 import { StatusCodes } from "http-status-codes";
-import type { ApiResponse } from "@healos/shared";
+import { API_PREFIX, type ApiResponse } from "@healos/shared";
 import { envConfig } from "../config/env.js";
 
 // Custom error class for operational errors
@@ -31,6 +31,27 @@ export const errorHandler = (
   res: Response,
   _next: NextFunction,
 ): void => {
+  if (
+    ["/auth", "/onboarding"].some((route) =>
+      _req.path.startsWith(API_PREFIX + route + "/"),
+    )
+  ) {
+    const status =
+      "status" in err && (err.status === 413 || err.status === 400)
+        ? err.status
+        : 500;
+    res
+      .set("Cache-Control", "private, no-store")
+      .status(status)
+      .json({
+        success: false,
+        message:
+          status === 500
+            ? "Unable to complete this request."
+            : "Invalid request.",
+      });
+    return;
+  }
   // Default values
   let statusCode = StatusCodes.INTERNAL_SERVER_ERROR;
   let message = "Internal Server Error";

@@ -205,6 +205,10 @@ Socket.IO runs on the same HTTP server as Express (`app.ts` passes the server to
 
 ---
 
+## Mobile patient sessions
+
+The [patient workspace guide](../mobile-patient/README.md) describes the native endpoints and local Android setup. Mobile sign-ins have their own MongoDB session record and audience. A refresh rotates its stored digest atomically. Apply the TTL indexes on `MobileSession.expiresAt` and `AuthWindow.expiresAt` in environments where automatic index creation is disabled. The API checks expiry independently of background cleanup. Existing web sign-ins retain their response shape. Onboarding a new patient returns a replacement web token when the role changes.
+
 ## Security
 
 > [!WARNING]

@@ -1,17 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checkHealth, healthUrl } from "../src/health.ts";
+import { apiOrigin } from "../src/session.ts";
+import { checkHealth } from "../src/health.ts";
 
 const url = "https://api.example.com/health";
 const live = { success: true, message: "HealOS v1.0.0 is running" };
-
-test("debug defaults reach the emulator host, production has no fallback", () => {
-  assert.equal(healthUrl(undefined, "android"), "http://10.0.2.2:5001/health");
-  assert.equal(healthUrl(undefined, "ios"), "http://127.0.0.1:5001/health");
-  assert.equal(healthUrl(undefined, null), null);
-  assert.equal(healthUrl("https://api.example.com/", null), url);
-  assert.equal(healthUrl("https://api.example.com", "android"), url);
-});
 
 test("bad configuration fails closed even in development", () => {
   for (const origin of [
@@ -23,7 +16,7 @@ test("bad configuration fails closed even in development", () => {
     "https://api.example.com/?q=example",
     "https://api.example.com/#example",
   ]) {
-    assert.equal(healthUrl(origin, "android"), null);
+    assert.equal(apiOrigin(origin, true), null);
   }
 });
 

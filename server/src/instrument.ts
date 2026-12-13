@@ -2,10 +2,18 @@ import * as Sentry from "@sentry/node";
 import { nodeProfilingIntegration } from "@sentry/profiling-node";
 import "dotenv/config";
 
-Sentry.init({
-  dsn:
-    process.env.SENTRY_DSN ||
-    "https://bc3304e08d8a6083053dbe7ba1b8b3d9@o4508023681581056.ingest.us.sentry.io/4512136465940480",
-  integrations: [nodeProfilingIntegration()],
-  tracesSampleRate: 1.0,
-});
+if (process.env.NODE_ENV === "production" && process.env.SENTRY_DSN) {
+  Sentry.init({
+    dsn: process.env.SENTRY_DSN,
+    integrations: [nodeProfilingIntegration()],
+    tracesSampleRate: 0,
+    beforeSend(event) {
+      if (/\/(auth|onboarding)(\/|$)/.test(event.request?.url || ""))
+        return null;
+      delete event.request;
+      delete event.user;
+      delete event.breadcrumbs;
+      return event;
+    },
+  });
+}

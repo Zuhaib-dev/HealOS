@@ -27,14 +27,14 @@ import { toast } from "sonner";
 import { AIWriterButton } from "@/components/shared/ai-writer-button";
 
 export function ProfilePanel() {
-  const { user, updateUser } = useAuthStore();
+  const { user } = useAuthStore();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const setSaving = setIsSubmitting;
   const [dob, setDob] = useState("");
-  const [gender, setGender] = useState<"MALE" | "FEMALE">("MALE");
+  const [gender, setGender] = useState<"MALE" | "FEMALE" | "OTHER">();
   const [bloodGroup, setBloodGroup] = useState<
     "A+" | "A-" | "B+" | "B-" | "O+" | "O-" | "AB+" | "AB-"
-  >("O+");
+  >();
   const [emergencyPhone, setEmergencyPhone] = useState("");
   const [emergencyContactName, setEmergencyContactName] = useState("");
   const [allergies, setAllergies] = useState("");
@@ -91,9 +91,6 @@ export function ProfilePanel() {
 
       if (res.success) {
         toast.success("Profile updated successfully!");
-        if (emergencyPhone && user) {
-          updateUser({ phone: emergencyPhone });
-        }
       }
     } catch {
       toast.error("Failed to update profile.");
@@ -197,13 +194,16 @@ export function ProfilePanel() {
                       id="patient-profile-gender"
                       aria-label="Gender"
                       title="Gender"
-                      value={gender}
+                      value={gender ?? ""}
                       onChange={(e) => setGender(e.target.value as any)}
                       className="w-full appearance-none bg-background border border-border/70 text-sm rounded-md px-3 py-2.5 outline-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 focus:ring-2 focus:ring-primary/30 focus:border-primary transition-all"
                     >
+                      <option value="" disabled>
+                        Not recorded
+                      </option>
                       <option value="MALE">Male</option>
                       <option value="FEMALE">Female</option>
-                      <option value="OTHER">Other</option>
+                      <option value="OTHER">Other / Prefer not to say</option>
                     </select>
                   </div>
 
@@ -218,10 +218,13 @@ export function ProfilePanel() {
                       id="patient-profile-blood-group"
                       aria-label="Blood Group"
                       title="Blood Group"
-                      value={bloodGroup}
+                      value={bloodGroup ?? ""}
                       onChange={(e) => setBloodGroup(e.target.value as any)}
                       className="w-full appearance-none bg-background border border-border/70 text-sm rounded-md px-3 py-2.5 outline-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 focus:ring-2 focus:ring-primary/30 focus:border-primary transition-all"
                     >
+                      <option value="" disabled>
+                        Not recorded
+                      </option>
                       {["A+", "A-", "B+", "B-", "O+", "O-", "AB+", "AB-"].map(
                         (bg) => (
                           <option key={bg} value={bg}>

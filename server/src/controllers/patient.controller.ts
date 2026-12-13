@@ -467,7 +467,7 @@ export const getPatientRecords = async (req: Request, res: Response) => {
 
 const profileSchema = z.object({
   dob: z.string().optional(),
-  gender: z.enum(["MALE", "FEMALE"]).optional(),
+  gender: z.enum(["MALE", "FEMALE", "OTHER"]).optional(),
   bloodGroup: z
     .enum(["A+", "A-", "B+", "B-", "O+", "O-", "AB+", "AB-"])
     .optional(),

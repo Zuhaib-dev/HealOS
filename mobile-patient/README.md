@@ -9,31 +9,37 @@ Use Node 22.13+ on 22.x, 24.3+ on 24.x or 26+ with npm 10+. On a fresh checkout 
 Use synthetic accounts and a local MongoDB instance. Run each command in its own terminal. The web client is optional when working on mobile.
 
 ```sh
-MONGODB_URI=mongodb://127.0.0.1:27017/healos_mobile_development HEALOS_BIND_HOST=127.0.0.1 npm run dev:server
+npm run dev:server:local
 npm run dev:mobile
 npm run dev:client
 ```
 
-Open [the web login](http://localhost:3000/login) or scan Metro’s QR code with [Expo Go](https://expo.dev/go) for SDK 58. Reload the app after changing the API origin. **Check connection** sends an anonymous request to `GET /health`. A successful check only confirms that Express responded. Sign-in also needs MongoDB. Registration and recovery require a server-side mail provider (Gmail API, Resend or SMTP). The server never prints a fallback code.
+The local server command binds Express to `127.0.0.1:5001` and selects `healos_mobile_development` on local MongoDB. Other databases have separate accounts. Use `npm run dev:server` for the API configured in your server environment. Avoid starting both servers on the same port.
+
+If a subfolder reports `ERR_PNPM_FETCH_404` for `@healos/shared`, switch to the repository root and use npm. The package lives in `packages/shared` and is linked by npm workspaces. If dependencies are missing, stop dev servers before running `npm ci` at the root.
 
 ## Connect a phone to Express
 
-Expo Go downloads the app from Metro on port 8081. The phone needs a separate connection to Express on port 5001.
+Expo Go downloads the app from Metro on port 8081. The phone needs a second connection to Express on port 5001. Android wireless debugging can forward this port without a cable.
 
-**Physical Android with USB on macOS** — enable USB debugging, connect the phone to a trusted development Mac and authorize the computer on the phone. Leave the API origin unset. Run these commands and confirm the phone is listed as `device`.
+1. Put the Mac and phone on the same trusted Wi-Fi. On the phone, search Settings for **Wireless debugging**, turn it on and open its settings. This requires [Android developer options](https://developer.android.com/tools/adb#connect-to-a-device-over-wi-fi).
+2. If the phone is already connected in Android Studio, skip pairing. Otherwise choose **Pair Devices Using Wi-Fi** from the Android Studio device menu. On the phone select **Pair device with QR code** and scan the Android Studio QR code. Wait for the device to appear as connected. Close any running emulators so only one device is present.
+3. Start Express and Metro as described above. Leave `EXPO_PUBLIC_API_ORIGIN` unset. In a third terminal at the repository root, run the command below. It checks the local API, sets up `adb reverse tcp:5001 tcp:5001` if missing and requests the anonymous health endpoint from the phone.
 
 ```sh
-"$HOME/Library/Android/sdk/platform-tools/adb" devices
-"$HOME/Library/Android/sdk/platform-tools/adb" reverse tcp:5001 tcp:5001
+npm run mobile:connect
 ```
 
-Reload Expo Go and tap **Check connection**. This forwards the phone’s loopback port to the local server. When finished, run `adb reverse --remove tcp:5001` using the same executable and disable debugging.
+4. Open [Expo Go](https://expo.dev/go) for SDK 58 and scan the **Metro QR code** from the mobile terminal. Open **Check connection** on the sign-in screen and tap the button to test. When you see **The HealOS server responded**, return to sign-in.
+5. If the connection drops after sleeping, changing networks or restarting, reconnect the device in Android Studio and repeat step 3. Only start services that are stopped. When done, remove the forwarding with `"$HOME/Library/Android/sdk/platform-tools/adb" reverse --remove tcp:5001` and turn off debugging.
 
-| Target                                                  | Express origin                                                      |
-| ------------------------------------------------------- | ------------------------------------------------------------------- |
-| Android over USB with reverse forwarding, iOS simulator | Debug default `http://127.0.0.1:5001`                               |
-| Android Studio emulator                                 | Set `EXPO_PUBLIC_API_ORIGIN=http://10.0.2.2:5001` in debug          |
-| Phone over Wi-Fi or any release build                   | Set `EXPO_PUBLIC_API_ORIGIN` to an approved, reachable HTTPS origin |
+Health only confirms that Express responded. Sign-in also needs MongoDB and an account in the selected database. Registration and recovery require a server-side provider (Gmail API, Resend or SMTP). Never use real patient details in this setup.
+
+| Target                                                                       | Express origin                                                      |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| Android with wireless or USB debugging and reverse forwarding, iOS simulator | Debug default `http://127.0.0.1:5001`                               |
+| Android Studio emulator                                                      | Set `EXPO_PUBLIC_API_ORIGIN=http://10.0.2.2:5001` in debug          |
+| Phone without debugging or any release build                                 | Set `EXPO_PUBLIC_API_ORIGIN` to an approved, reachable HTTPS origin |
 
 For an override, copy [the example](./.env.example) to `mobile-patient/.env.local`. Supply the origin alone, without credentials, paths, queries or fragments. Plain HTTP to a LAN address is rejected. Release builds require HTTPS. Expo embeds [public variables](https://docs.expo.dev/guides/environment-variables/) in the app. Keep database URLs, provider keys and server secrets out of this workspace.
 

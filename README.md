@@ -214,6 +214,8 @@ mongod
 
 ### 4. Run
 
+Run npm commands from the repository root. If `pnpm dev` inside a subfolder returns `ERR_PNPM_FETCH_404` for `@healos/shared`, switch back to the root. npm links the local `packages/shared` workspace. No registry credentials are needed for it. For a phone, follow the [wireless Android setup](./mobile-patient/README.md#connect-a-phone-to-express).
+
 ```bash
 # Start both client and server together
 npm run dev
@@ -264,6 +266,8 @@ npm run dev
 npm run dev:client
 npm run dev:server
 npm run dev:mobile       # Expo, opt-in
+npm run dev:server:local # Express with isolated local MongoDB for mobile testing
+npm run mobile:connect   # Connect a paired Android device to the local API
 
 # Quality checks (run against all workspaces via Turborepo)
 npm run typecheck        # tsc --noEmit across all packages

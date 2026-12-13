@@ -84,7 +84,9 @@ function messageFor(error: unknown, screen: Screen) {
   switch (error.status) {
     case 0:
       return __DEV__ && origin?.startsWith("http:")
-        ? "Can’t reach Express. Use a USB connection with port 5001 forwarded, or configure an HTTPS development API."
+        ? origin === "http://127.0.0.1:5001" && Platform.OS === "android"
+          ? "Can’t reach Express. Connect wireless debugging or USB, then run npm run mobile:connect on your computer."
+          : "Can’t reach Express. Check that your local server is running on port 5001."
         : "Can’t reach HealOS. Check your connection and try again.";
     case 400:
       return screen === "reset" || screen === "verify"

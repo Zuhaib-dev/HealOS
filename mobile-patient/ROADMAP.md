@@ -8,7 +8,7 @@ This review follows the checked-in web client, Express handlers, models and test
 
 ## Implementation status
 
-Phases 0 through 2 have an Expo preview and automated checks. The read-only visit screens still need native device acceptance testing. The [setup guide](./README.md) describes the current API, account flows and phone connection. Device checks for lock, process death, reinstall and account switching and a test of mail delivery are still required before a patient pilot. The architecture findings below record the original baseline for planning.
+Phases 0 through 3 have an Expo preview and automated checks. Booking, profile editing and the full visit journey still need native device acceptance testing. The [setup guide](./README.md) describes the current API, account flows and phone connection. Device checks for lock, process death, reinstall and account switching and a test of mail delivery are still required before a patient pilot. The architecture findings below record the original baseline for planning.
 
 ## How the mobile app fits
 
@@ -73,6 +73,8 @@ Each step includes the work needed on both sides of the API. Keep changes additi
 - Use `GET /appointments/doctors-list` and `/appointments/availability`, then `POST /appointments/book`. Start with pay-at-clinic. Show estimated availability, confirm the allocated time and refresh on conflicts. Explain cancellation eligibility before submission.
 - Add durable `Idempotency-Key` handling scoped to principal, operation and request fingerprint. Return the first outcome on replay and reject mismatched payloads. Make appointment and invoice creation atomic on a supported MongoDB topology or provide durable reconciliation. Verify deployed unique indexes. The [slot index](../server/src/models/appointment.model.ts) uses `$ne`, outside the documented [partial filter operators](https://www.mongodb.com/docs/manual/core/index-partial/). Test a supported active-status filter on the target MongoDB version before relying on it.
 - **Exit** — concurrent last-slot attempts, network loss after submission and repeated taps produce one consistent booking and bill. Test role, ownership and profile field validation on the API.
+
+**Implementation update.** Mobile booking uses the approved doctor directory, a server-issued retry key and a conditional slot and fee check. The active slot index now enumerates non-cancelled statuses. Local index creation, concurrent bookings and invoice recovery have been tested with MongoDB 8.2.6. Check production indexes and the repair worker before rollout. See [server notes](../server/README.md#mobile-patient-sessions).
 
 ### 4 · Records, medications and bills
 

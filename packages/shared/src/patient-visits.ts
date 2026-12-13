@@ -38,7 +38,10 @@ export const visitPageResponse = envelope.extend({
   nextCursor: visitId.nullable(),
 });
 export const visitDetailResponse = envelope.extend({
-  visit: visit.extend({ queueNumber: z.number().int().positive().optional() }),
+  visit: visit.extend({
+    cancellation: z.enum(["RECEPTION", "PORTAL"]).optional(),
+    queueNumber: z.number().int().positive().optional(),
+  }),
 });
 export type Visit = z.infer<typeof visit>;
 export type VisitDetail = z.infer<typeof visitDetailResponse>["visit"];

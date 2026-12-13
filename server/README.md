@@ -211,6 +211,10 @@ The [patient workspace guide](../mobile-patient/README.md) describes the native 
 
 The [patient visit routes](./src/controllers/patient-visits.controller.ts) require a verified patient and complete profile. The server filters each read and cursor by the authenticated account, projects only display fields, and records a pseudonymous access outcome. Keep audit data access restricted. For deployments with automatic indexing disabled, build the appointment index `{ patient: 1, date: 1, timeSlot: 1, _id: 1 }` and confirm the patient profile unique index on `user` before enabling these routes. Check query plans before retiring an older index. The existing web dashboard API remains available to web sessions.
 
+Mobile booking uses `GET /appointments/doctors-list`, `GET /appointments/availability` and `POST /appointments/book` under the current API prefix. Mobile sessions require completed patient onboarding. The availability key is sent as `Idempotency-Key`. The booking endpoint checks the quoted time and price, derives the charge from the schedule and stores a hashed key and request fingerprint on the appointment. Identical retries return the allocated slot. A changed payload conflicts. The mobile profile endpoint supports `GET` and versioned `PUT` at `/patient/mobile-profile`.
+
+For standalone MongoDB, `invoicePending` is set in the appointment insert. The server creates an invoice with the same ID and clears the marker after the write. A replay or the reconciliation job (startup and every minute, 50 per pass) can finish the write without replacing an existing bill. Monitor outstanding markers and repair errors. Before rollout verify the unique indexes on active doctor/date/time slots, queue numbers and patient/booking keys from the [appointment model](./src/models/appointment.model.ts). Resolve any existing duplicates before enabling bookings. The active slot filter uses a partial index with `$in`.
+
 ## Security
 
 > [!WARNING]

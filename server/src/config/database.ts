@@ -1,6 +1,7 @@
 // ============================================
 // HealOS Server — MongoDB Connection
 // ============================================
+import { startBookingRepair } from "../services/mobile-booking.service.js";
 import mongoose from "mongoose";
 import { envConfig } from "./env.js";
 
@@ -15,6 +16,7 @@ export const connectDB = async (): Promise<void> => {
     });
 
     console.log("MongoDB connected");
+    startBookingRepair();
 
     // Connection event listeners
     mongoose.connection.on("error", (err) => {

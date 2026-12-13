@@ -11,6 +11,7 @@ import {
 import Svg, { Path } from "react-native-svg";
 import type { Visit, VisitDetail, VisitView } from "@healos/shared";
 import { HealOSMark, Hospital } from "./Artwork";
+import { BookVisit, Profile } from "./Care";
 import { Action } from "./Form";
 import { AuthError, type PatientSession } from "./session";
 import {
@@ -51,12 +52,21 @@ export function Visits({
   exit,
   covered,
 }: Props & { covered: boolean }) {
+  const [tool, setTool] = useState<"booking" | "profile">();
+  const expire = useCallback(
+    () => exit(false, "Session expired. Please sign in again."),
+    [exit],
+  );
   const [tab, setTab] = useState<Tab>("home");
   const [id, open] = useState<string>();
   useEffect(() => {
     const subscription = BackHandler.addEventListener(
       "hardwareBackPress",
       () => {
+        if (tool) {
+          setTool(undefined);
+          return true;
+        }
         if (id) {
           open(undefined);
           return true;
@@ -69,7 +79,7 @@ export function Visits({
       },
     );
     return () => subscription.remove();
-  }, [tab, id]);
+  }, [tab, id, tool]);
   if (covered)
     return (
       <View style={s.cover}>
@@ -80,8 +90,15 @@ export function Visits({
   return (
     <View style={s.frame}>
       <View style={s.header}>
-        {id ? (
-          <Action secondary label="‹  Back" onPress={() => open(undefined)} />
+        {id || tool ? (
+          <Action
+            secondary
+            label="‹  Back"
+            onPress={() => {
+              open(undefined);
+              setTool(undefined);
+            }}
+          />
         ) : (
           <View style={s.brandRow}>
             <HealOSMark />
@@ -90,15 +107,40 @@ export function Visits({
         )}
         <Action secondary label="Sign out" onPress={() => exit()} />
       </View>
-      <VisitContent
-        key={id ?? tab}
-        tab={tab}
-        id={id}
-        open={open}
-        session={session}
-        exit={exit}
-      />
-      {!id && (
+      {tool === "booking" ? (
+        <BookVisit
+          session={session}
+          expire={expire}
+          open={(value) => {
+            setTool(undefined);
+            open(value);
+          }}
+        />
+      ) : tool === "profile" ? (
+        <Profile session={session} expire={expire} />
+      ) : (
+        <>
+          {!id && tab === "home" && (
+            <View style={s.header}>
+              <Action label="Book a visit" onPress={() => setTool("booking")} />
+              <Action
+                secondary
+                label="My profile"
+                onPress={() => setTool("profile")}
+              />
+            </View>
+          )}
+          <VisitContent
+            key={id ?? tab}
+            tab={tab}
+            id={id}
+            open={open}
+            session={session}
+            exit={exit}
+          />
+        </>
+      )}
+      {!id && !tool && (
         <View style={s.tabs} accessibilityRole="tablist">
           {tabs.map((item) => {
             const selected = tab === item.id;
@@ -386,6 +428,16 @@ function Detail({ visit }: { visit: VisitDetail }) {
     ["Date", clinicDate(visit.date)],
     ["Time", slot(visit)],
     ["Visit type", visitType[visit.type]],
+    ...(["CONFIRMED", "PENDING"].includes(visit.status)
+      ? [
+          [
+            "Cancellation",
+            visit.cancellation === "PORTAL"
+              ? "Check the web portal within 30 minutes of booking."
+              : "Contact clinic reception.",
+          ],
+        ]
+      : []),
     ...(!cancelled && visit.type === "IN_PERSON" && visit.arrivalTime
       ? [["Arrival time", clinicTime(visit.arrivalTime)]]
       : []),

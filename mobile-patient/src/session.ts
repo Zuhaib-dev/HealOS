@@ -8,6 +8,15 @@ import {
   visitId,
   visitQuery,
   type VisitView,
+  directory,
+  availabilityResponse,
+  bookingReceipt,
+  bookingKey,
+  mobileBooking,
+  profileEdit,
+  profileResponse,
+  type BookingInput,
+  type EditableProfile,
   type MobileSession,
   type PatientOnboarding,
 } from "@healos/shared";
@@ -73,6 +82,7 @@ export class PatientSession {
     token?: string,
     method = body ? "POST" : "GET",
     signal?: AbortSignal,
+    idempotencyKey?: string,
   ) {
     if (!this.origin) throw new AuthError(0);
     const generation = this.generation;
@@ -90,6 +100,7 @@ export class PatientSession {
         redirect: "error",
         headers: {
           Accept: "application/json",
+          ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
           ...(body ? { "Content-Type": "application/json" } : {}),
           ...(token ? { Authorization: "Bearer " + token } : {}),
         },
@@ -309,6 +320,60 @@ export class PatientSession {
     if (!result.success || result.data.visit.id !== id)
       throw new AuthError(502);
     return result.data.visit;
+  }
+
+  async doctors(signal?: AbortSignal) {
+    return directory.parse(
+      await this.read("/appointments/doctors-list", signal),
+    );
+  }
+  async availability(doctorId: string, date: string, signal?: AbortSignal) {
+    visitId.parse(doctorId);
+    return availabilityResponse.parse(
+      await this.read(
+        "/appointments/availability?doctorId=" +
+          doctorId +
+          "&date=" +
+          encodeURIComponent(date),
+        signal,
+      ),
+    );
+  }
+  private async write(
+    path: string,
+    body: unknown,
+    method: string,
+    key?: string,
+  ) {
+    const generation = this.generation;
+    if (Date.now() >= this.validUntil) await this.renew();
+    this.ensureCurrent(generation);
+    if (!this.account) throw new AuthError(401);
+    return this.request(path, body, this.account.token, method, undefined, key);
+  }
+  async book(details: BookingInput, key: string) {
+    return bookingReceipt.parse(
+      await this.write(
+        "/appointments/book",
+        mobileBooking.parse(details),
+        "POST",
+        bookingKey.parse(key),
+      ),
+    ).appointment;
+  }
+  async profile(signal?: AbortSignal) {
+    return profileResponse.parse(
+      await this.read("/patient/mobile-profile", signal),
+    ).profile;
+  }
+  async saveProfile({ version, ...details }: EditableProfile) {
+    return profileResponse.parse(
+      await this.write(
+        "/patient/mobile-profile",
+        profileEdit.parse({ version, details }),
+        "PUT",
+      ),
+    ).profile;
   }
 
   async onboard(details: PatientOnboarding) {

@@ -11,7 +11,7 @@ beforeAll(async () => {
   await mongoose.connect(mongoUri);
   // Wait for the account/profile uniqueness guarantees used by concurrent requests.
   await Promise.all(
-    ["User", "PatientProfile"]
+    ["User", "PatientProfile", "Appointment"]
       .filter((name) => mongoose.modelNames().includes(name))
       .map((name) => mongoose.model(name).init()),
   );

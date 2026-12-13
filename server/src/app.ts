@@ -54,7 +54,12 @@ app.use(
   }),
 );
 app.use(
-  [API_PREFIX + "/auth", API_PREFIX + "/onboarding"],
+  [
+    API_PREFIX + "/auth",
+    API_PREFIX + "/onboarding",
+    API_PREFIX + "/appointments/book",
+    API_PREFIX + "/patient/mobile-profile",
+  ],
   express.json({ limit: "32kb" }),
   express.urlencoded({ extended: false, limit: "32kb" }),
 );

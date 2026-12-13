@@ -175,3 +175,59 @@ test("ignores late clinical responses after leaving a screen or signing out", as
   await assert.rejects(pending, { status: 499 });
   assert.equal(saved(), null);
 });
+
+test("lost booking response waits for explicit retry with the same key and no stored reason", async (t) => {
+  const key = "12345678-1234-4123-8123-123456789abc";
+  const details = {
+    doctorId: visit.id,
+    date: visit.date,
+    expectedFee: 300,
+    expectedSlot: visit.timeSlot,
+    reason: "private visit",
+  };
+  const requests: RequestInit[] = [];
+  const { session, saved } = await setup(t, async (path, init) => {
+    assert.equal(path, "/appointments/book");
+    requests.push(init);
+    if (requests.length === 1) throw Error("offline");
+    return respond(
+      {
+        success: true,
+        appointment: {
+          id: visit.id,
+          date: visit.date,
+          timeSlot: visit.timeSlot,
+          arrivalTime: "11:55",
+          amount: 300,
+        },
+      },
+      201,
+    );
+  });
+  await assert.rejects(session.book(details, key), { status: 0 });
+  assert.equal(requests.length, 1);
+  assert.equal((await session.book(details, key)).timeSlot, visit.timeSlot);
+  for (const req of requests) {
+    assert.equal(new Headers(req.headers).get("Idempotency-Key"), key);
+    assert.deepEqual(JSON.parse(String(req.body)), details);
+  }
+  assert.doesNotMatch(saved()!, /private visit/);
+});
+
+test("stale profile edits are never retried automatically", async (t) => {
+  let calls = 0;
+  const { session } = await setup(t, async (path, init) => {
+    calls++;
+    assert.equal(path, "/patient/mobile-profile");
+    assert.equal(init.method, "PUT");
+    return respond({}, 409);
+  });
+  await assert.rejects(
+    session.saveProfile({
+      dob: "2001-04-05",
+      version: "2026-01-01T10:00:00.000Z",
+    }),
+    { status: 409 },
+  );
+  assert.equal(calls, 1);
+});

@@ -1,3 +1,11 @@
+import { randomUUID } from "node:crypto";
+import { bookingKey, mobileBooking, directory } from "@healos/shared";
+import {
+  bookingIdentity,
+  ensureInvoice,
+  replayBooking,
+  sendReceipt,
+} from "../services/mobile-booking.service.js";
 import { Request, Response } from "express";
 import { StatusCodes } from "http-status-codes";
 import {
@@ -59,6 +67,24 @@ export const bookAppointment = async (
   try {
     const patientId = req.user?._id;
 
+    const mobile = req.mobileSessionId
+      ? mobileBooking.safeParse(req.body)
+      : undefined;
+    const key = bookingKey.safeParse(req.get("Idempotency-Key"));
+    if (mobile && (!mobile.success || !key.success)) {
+      res.sendStatus(400);
+      return;
+    }
+    const identity =
+      mobile?.success && key.success
+        ? bookingIdentity(key.data, mobile.data)
+        : undefined;
+    const replay = async () =>
+      identity ? replayBooking(res, patientId, identity) : false;
+    if (identity) {
+      await Appointment.init();
+      if (await replay()) return;
+    }
     const parsed = bookAppointmentSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(StatusCodes.BAD_REQUEST).json({
@@ -74,7 +100,7 @@ export const bookAppointment = async (
     const { doctorId, date, reason, type, paymentMethod } = parsed.data;
 
     // Verify doctor exists
-    const doctorObj = await User.findById(doctorId);
+    const doctorObj = await User.findById(doctorId).select("role");
     if (!doctorObj || doctorObj.role !== UserRole.DOCTOR) {
       res.status(StatusCodes.NOT_FOUND).json({
         success: false,
@@ -114,6 +140,7 @@ export const bookAppointment = async (
         !availability ||
         !availability.weekdays.includes(requestedDate.getUTCDay())
       ) {
+        if (await replay()) return;
         res.status(StatusCodes.CONFLICT).json({
           success: false,
           message: "This doctor is not available on that day.",
@@ -132,6 +159,7 @@ export const bookAppointment = async (
         .select("timeSlot queueNumber")
         .lean();
       if (occupied.length >= availability.maxPatientsPerDay) {
+        if (await replay()) return;
         res.status(StatusCodes.CONFLICT).json({
           success: false,
           message: "All appointment slots for this day have been booked.",
@@ -148,6 +176,7 @@ export const bookAppointment = async (
         totalSlots,
       );
       if (occupied.length >= effectiveCapacity) {
+        if (await replay()) return;
         res.status(StatusCodes.CONFLICT).json({
           success: false,
           message: "All appointment slots for this day have been booked.",
@@ -179,6 +208,7 @@ export const bookAppointment = async (
         }
       }
       if (!timeSlot) {
+        if (await replay()) return;
         res.status(StatusCodes.CONFLICT).json({
           success: false,
           message: "No appointment slots remain for this day.",
@@ -186,12 +216,22 @@ export const bookAppointment = async (
         return;
       }
 
+      if (
+        mobile?.success &&
+        (timeSlot !== mobile.data.expectedSlot ||
+          availability.consultationFee !== mobile.data.expectedFee)
+      ) {
+        if (await replay()) return;
+        res.sendStatus(409);
+        return;
+      }
       const paymentStatus =
         paymentMethod === ApptPaymentMethod.ONLINE
           ? ApptPaymentStatus.PENDING_ONLINE
           : ApptPaymentStatus.PENDING_CASH;
 
       const apptCreated = await Appointment.create({
+        ...(identity ? { ...identity, invoicePending: true } : {}),
         patient: patientId,
         doctor: doctorId,
         department,
@@ -212,6 +252,11 @@ export const bookAppointment = async (
       });
       appointment = apptCreated;
 
+      if (identity) {
+        await ensureInvoice(apptCreated);
+        sendReceipt(res, apptCreated);
+        return;
+      }
       // Generate Invoice
       await Invoice.create({
         patient: patientId,
@@ -234,6 +279,7 @@ export const bookAppointment = async (
       });
     } catch (error: any) {
       if (error.code === 11000) {
+        if (await replay()) return;
         res.status(StatusCodes.CONFLICT).json({
           success: false,
           message:
@@ -264,7 +310,7 @@ export const bookAppointment = async (
       appointment: populated,
     });
   } catch (error) {
-    console.error("Error in bookAppointment:", error);
+    console.error("Appointment booking failed");
     res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({
       success: false,
       message: "Server error while booking appointment",
@@ -289,6 +335,29 @@ export const getDoctorAvailability = async (
       .status(400)
       .json({ success: false, message: "doctorId and date are required" });
     return;
+  }
+  if (req.mobileSessionId) {
+    if (
+      !z.string().date().safeParse(date).success ||
+      !z
+        .string()
+        .regex(/^[a-f0-9]{24}$/)
+        .safeParse(doctorId).success
+    ) {
+      res.sendStatus(400);
+      return;
+    }
+    if (
+      !(await ProfessionalProfile.exists({
+        user: doctorId,
+        status: "APPROVED",
+        requestedRole: UserRole.DOCTOR,
+      })) ||
+      !(await User.exists({ _id: doctorId, role: UserRole.DOCTOR }))
+    ) {
+      res.sendStatus(404);
+      return;
+    }
   }
   const day = new Date(`${date}T00:00:00.000Z`);
   const availability = await DoctorAvailability.findOne({
@@ -349,6 +418,21 @@ export const getDoctorAvailability = async (
     availableSlots.length,
     dailyCapacityRemaining,
   );
+  if (req.mobileSessionId) {
+    res.json(
+      slotsRemaining > 0
+        ? {
+            success: true,
+            available: true,
+            nextSlot: availableSlots[0]?.start,
+            slotsRemaining,
+            consultationFee: availability.consultationFee,
+            key: randomUUID(),
+          }
+        : { success: true, available: false },
+    );
+    return;
+  }
   res.json({
     success: true,
     available: availableSlots.length > 0 && slotsRemaining > 0,
@@ -567,7 +651,9 @@ export const getAvailableDoctors = async (
     const doctors = await User.find({
       _id: { $in: doctorProfiles.map((profile) => profile.user) },
       role: UserRole.DOCTOR,
-    }).select("name email phone avatarUrl role");
+    }).select(
+      _req.mobileSessionId ? "name" : "name email phone avatarUrl role",
+    );
 
     const doctorMap = new Map();
     doctorProfiles.forEach((p) => doctorMap.set(p.user.toString(), p));
@@ -591,12 +677,22 @@ export const getAvailableDoctors = async (
       };
     });
 
+    if (_req.mobileSessionId) {
+      res.json(
+        directory.parse({
+          success: true,
+          today: getClinicDateKey(),
+          doctors: result.map((row) => ({ ...row, _id: String(row._id) })),
+        }),
+      );
+      return;
+    }
     res.status(StatusCodes.OK).json({
       success: true,
       doctors: result,
     });
   } catch (error) {
-    console.error("Error in getAvailableDoctors:", error);
+    console.error("Doctor list unavailable");
     res.status(StatusCodes.INTERNAL_SERVER_ERROR).json({
       success: false,
       message: "Server error while fetching available doctors",

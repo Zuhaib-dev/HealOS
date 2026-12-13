@@ -32,7 +32,7 @@ export const errorHandler = (
   _next: NextFunction,
 ): void => {
   if (
-    ["/auth", "/onboarding"].some((route) =>
+    ["/auth", "/onboarding", "/appointments", "/patient"].some((route) =>
       _req.path.startsWith(API_PREFIX + route + "/"),
     )
   ) {

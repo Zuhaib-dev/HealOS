@@ -32,6 +32,9 @@ export enum AppointmentSource {
 }
 
 export interface IAppointment extends Document {
+  bookingKey?: string;
+  bookingFingerprint?: string;
+  invoicePending?: boolean;
   patient: mongoose.Types.ObjectId;
   doctor: mongoose.Types.ObjectId;
   department: string;
@@ -61,6 +64,9 @@ export interface IAppointment extends Document {
 
 const appointmentSchema = new Schema<IAppointment>(
   {
+    bookingKey: { type: String, select: false },
+    bookingFingerprint: { type: String, select: false },
+    invoicePending: { type: Boolean, select: false },
     patient: { type: Schema.Types.ObjectId, ref: "User", required: true },
     doctor: { type: Schema.Types.ObjectId, ref: "User", required: true },
     department: { type: String, required: true, trim: true },
@@ -118,7 +124,12 @@ appointmentSchema.index({ doctor: 1, date: 1 });
 appointmentSchema.index({ status: 1, date: 1 });
 appointmentSchema.index(
   { doctor: 1, date: 1, timeSlot: 1 },
-  { unique: true, partialFilterExpression: { status: { $ne: "CANCELLED" } } },
+  {
+    unique: true,
+    partialFilterExpression: {
+      status: { $in: ["PENDING", "CONFIRMED", "IN_PROGRESS", "COMPLETED"] },
+    },
+  },
 );
 appointmentSchema.index(
   { doctor: 1, date: 1, queueNumber: 1 },
@@ -130,6 +141,17 @@ appointmentSchema.index(
   },
 );
 
+appointmentSchema.index(
+  { patient: 1, bookingKey: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { bookingKey: { $type: "string" } },
+  },
+);
+appointmentSchema.index(
+  { invoicePending: 1, updatedAt: 1 },
+  { partialFilterExpression: { invoicePending: true } },
+);
 export const Appointment = mongoose.model<IAppointment>(
   "Appointment",
   appointmentSchema,

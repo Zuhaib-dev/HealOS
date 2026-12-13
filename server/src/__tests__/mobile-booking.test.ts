@@ -1,0 +1,179 @@
+import { randomUUID } from "node:crypto";
+import request from "supertest";
+import app from "../app";
+import {
+  Appointment,
+  User,
+  DoctorAvailability,
+  ProfessionalProfile,
+  PatientProfile,
+  Invoice,
+} from "../models";
+import { startSession } from "../services/mobile-session.service";
+import { reconcileBookings } from "../services/mobile-booking.service";
+
+const base = "/api/v1/appointments";
+const profile = "/api/v1/patient/mobile-profile";
+async function fixture() {
+  const patient = await User.create({
+    name: "Test Patient",
+    role: "PATIENT",
+    isEmailVerified: true,
+    email: "test@example.test",
+  });
+  await PatientProfile.create({
+    user: patient.id,
+    dob: "2000-01-01",
+    isComplete: true,
+    medicalHistory: "private",
+  });
+  const doctor = await User.create({
+    name: "Test Doctor",
+    role: "DOCTOR",
+    email: "private@example.test",
+  });
+  await ProfessionalProfile.create({
+    user: doctor.id,
+    requestedRole: "DOCTOR",
+    status: "APPROVED",
+    specialization: "General",
+    degree: "MD",
+    experienceYears: 4,
+    licenseNumber: "demo",
+  });
+  await DoctorAvailability.create({
+    doctor: doctor.id,
+    weekdays: [0, 1, 2, 3, 4, 5, 6],
+    active: true,
+    maxPatientsPerDay: 1,
+    startTime: "10:00",
+    endTime: "11:00",
+    consultationFee: 325,
+  });
+  const token = (await startSession(patient))!.token;
+  const body = {
+    doctorId: doctor.id,
+    date: "2099-02-19",
+    expectedFee: 325,
+    expectedSlot: "10:00",
+    reason: "private reason",
+  };
+  const get = (path: string) =>
+    request(app).get(path).auth(token, { type: "bearer" });
+  const save = (key: string, payload: object = body) =>
+    request(app)
+      .post(base + "/book")
+      .auth(token, { type: "bearer" })
+      .set("Idempotency-Key", key)
+      .send(payload);
+  return { patient, body, token, get, save };
+}
+it("shows a minimal directory, quotes the first slot, and replays exactly one booking and bill", async () => {
+  const { get, save, body } = await fixture();
+  const doctors = await get(base + "/doctors-list").expect(200);
+  expect(doctors.body.doctors[0].name).toBe("Test Doctor");
+  expect(doctors.text).not.toContain("private");
+  const quote = await get(base + "/availability")
+    .query({ doctorId: body.doctorId, date: body.date })
+    .expect(200);
+  const key = quote.body.key;
+  expect(quote.body.nextSlot).toBe(body.expectedSlot);
+  const results = await Promise.all([save(key), save(key)]);
+  expect(results.map((r) => r.status)).toEqual([201, 201]);
+  expect(results[0]!.body).toEqual(results[1]!.body);
+  expect(results[0]!.text).not.toContain("private");
+  await save(key, { ...body, reason: "Different reason" }).expect(409);
+  await save(randomUUID()).expect(409);
+  expect(await Appointment.countDocuments()).toBe(1);
+  expect(await Invoice.countDocuments()).toBe(1);
+  expect((await Invoice.findOne())?.totalAmount).toBe(325);
+});
+it("does not reallocate the last slot under contention", async () => {
+  const { save } = await fixture();
+  const results = await Promise.all([save(randomUUID()), save(randomUUID())]);
+  expect(results.map((r) => r.status).sort()).toEqual([201, 409]);
+  expect(await Invoice.countDocuments()).toBe(1);
+});
+it("recovers a lost invoice write even without a client retry", async () => {
+  const { save } = await fixture();
+  const key = randomUUID();
+  jest
+    .spyOn(Invoice, "updateOne")
+    .mockRejectedValueOnce(new Error("simulated outage"));
+  try {
+    await save(key).expect(500);
+  } finally {
+    jest.restoreAllMocks();
+  }
+  expect(await Appointment.countDocuments({ invoicePending: true })).toBe(1);
+  await reconcileBookings();
+  await save(key).expect(201);
+  expect(await Appointment.countDocuments({ invoicePending: true })).toBe(0);
+  expect(await Invoice.countDocuments()).toBe(1);
+});
+it("refuses stale prices, bad fields, online payments and incomplete accounts", async () => {
+  const { patient, save, body } = await fixture();
+  await save(randomUUID(), { ...body, expectedFee: 0 }).expect(409);
+  await save(randomUUID(), { ...body, expectedSlot: "11:00" }).expect(409);
+  await save(randomUUID(), { ...body, paymentMethod: "ONLINE" }).expect(400);
+  await save("wrong").expect(400);
+  await PatientProfile.updateOne({ user: patient.id }, { isComplete: false });
+  await save(randomUUID()).expect(403);
+  expect(await Appointment.countDocuments()).toBe(0);
+});
+it("restricts profile changes to the current patient and detects stale edits", async () => {
+  const { token, get } = await fixture();
+  const result = await get(profile).expect(200);
+  expect(result.text).not.toContain("private");
+  const version = result.body.profile.version;
+  const update = (details: object) =>
+    request(app)
+      .put(profile)
+      .auth(token, { type: "bearer" })
+      .send({ details, version });
+  await update({ dob: "2000-01-01", user: "other" }).expect(400);
+  await update({ dob: "2000-01-01", emergencyPhone: "1234567890" }).expect(400);
+  await update({ dob: "2099-01-01" }).expect(400);
+  await update({ dob: "2001-01-01" }).expect(200);
+  await update({ dob: "2002-01-01" }).expect(409);
+  expect((await PatientProfile.findOne())?.dob).toBe("2001-01-01");
+});
+
+it("keeps replay keys scoped to the patient and denies unfinished signups", async () => {
+  const { body, save } = await fixture();
+  const key = randomUUID();
+  const first = await save(key).expect(201);
+  const other = await User.create({
+    name: "Other",
+    email: "second@example.test",
+    isEmailVerified: true,
+    role: "PATIENT",
+  });
+  await PatientProfile.create({ user: other.id, isComplete: true });
+  const session = (await startSession(other))!;
+  const send = () =>
+    request(app)
+      .post(base + "/book")
+      .auth(session.token, { type: "bearer" })
+      .set("Idempotency-Key", key);
+  const denied = await send().send(body).expect(409);
+  expect(denied.text).not.toContain(first.body.appointment.id);
+  await send()
+    .send({ ...body, date: "2099-02-20" })
+    .expect(201);
+  const signup = await User.create({
+    name: "New",
+    email: "new@example.test",
+    isEmailVerified: true,
+    role: "USER",
+  });
+  const pending = (await startSession(signup))!;
+  await request(app)
+    .get(base + "/doctors-list")
+    .auth(pending.token, { type: "bearer" })
+    .expect(403);
+  await request(app)
+    .get(profile)
+    .auth(pending.token, { type: "bearer" })
+    .expect(403);
+});

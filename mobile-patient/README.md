@@ -1,6 +1,6 @@
 # HealOS Patient Mobile
 
-This Android-first Expo and TypeScript app uses the same Express API and MongoDB accounts as the web app. Phase 1 covers registration, email verification, password sign-in and recovery, session management and patient onboarding. Phase 2 adds the next visit, upcoming appointments, history and read-only details. The [roadmap](./ROADMAP.md) tracks the clinical screens and release checks.
+This Android-first Expo and TypeScript app uses the same Express API and MongoDB accounts as the web app. Phase 1 covers registration, email verification, password sign-in and recovery, session management and patient onboarding. Phase 2 adds the next visit, upcoming appointments, history and read-only details. Phase 3 adds doctor discovery, in-person booking and profile editing. The [roadmap](./ROADMAP.md) tracks the clinical screens and release checks.
 
 ## Run from the repository root
 
@@ -49,7 +49,7 @@ For an override, copy [the example](./.env.example) to `mobile-patient/.env.loca
 - A verified `USER` can become a `PATIENT` by entering a date of birth. Emergency contact name and phone are an optional pair. Staff accounts cannot open patient sessions. The app only receives an account ID, role, verification flag and profile completion flag with its credentials.
 - Express issues ten-minute access tokens and rotates a separate refresh token. A sign-in expires after 30 days by default (`MOBILE_SESSION_DAYS`). Use distinct, randomly generated `JWT_SECRET` and `JWT_REFRESH_SECRET` values on the server. Reuse of a rotated token revokes that sign-in. Password reset revokes all sessions for that account.
 - The app keeps credentials in memory by default. **Remember me** stores only the refresh token and API origin in SecureStore and requires device authentication to return. Avoid this option on shared phones. After five minutes idle, the app locks a remembered session or signs out. Offline sign-out clears local access, but server revocation requires connectivity. A disconnected session can remain valid until expiration or revocation.
-- Native routes use `POST /api/v1/auth/mobile/{register,verify-otp,login,reset-password,refresh,logout}`. Resend and forgot-password share the web endpoints. Mobile access covers `GET /api/v1/auth/me`, `PUT /api/v1/onboarding/patient-profile` and the three visit reads below. Onboarding replaces the credentials and rechecks the account. See the [shared schemas](../packages/shared/src/patient-auth.ts).
+- Native routes use `POST /api/v1/auth/mobile/{register,verify-otp,login,reset-password,refresh,logout}`. Resend and forgot-password share the web endpoints. Mobile access covers `GET /api/v1/auth/me`, `PUT /api/v1/onboarding/patient-profile` and the visit, booking and profile operations below. Onboarding replaces the credentials and rechecks the account. See the [shared schemas](../packages/shared/src/patient-auth.ts).
 
 ## Patient visits
 
@@ -64,6 +64,14 @@ After onboarding, **Home** shows the next appointment or an empty state. **Upcom
 Use **Load more visits** for older pages. Pull down or tap **Refresh** to check for changes. The app clears visible rows when backgrounded and requests fresh data on return or unlock. It does not store appointments on disk or poll in the background. A network failure allows a manual retry. Losing session access returns to sign-in.
 
 For device verification, use synthetic accounts with different schedules. Check an empty schedule, a future appointment, read-only details, a second history page, Android back, offline retry, screen lock and sign-out followed by a different account. Confirm that no prior rows reappear. Repeat on iOS and with large fonts and screen readers before a pilot.
+
+## Booking and profile
+
+From **Home**, choose **Book a visit**, search by name or specialty and select a date in clinic time. The estimate comes from Express. Review the amount and visit time before submitting. If either changes, the app reloads availability for confirmation. A successful booking shows the assigned time and arrival time. Pay at the clinic and contact reception to cancel. Mobile does not collect online payments or issue refunds.
+
+For a lost response use **Retry same booking** on the same screen. If the app was closed, check **Upcoming** before starting another booking. The app keeps form contents and the retry key in memory only.
+
+Use **My profile** to update your birth date or emergency contact. Enter both contact fields or clear both. The server checks the profile version and asks for a reload if the record has changed. Separate personal phone details are unaffected.
 
 ## Verify
 

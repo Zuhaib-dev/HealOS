@@ -1,3 +1,4 @@
+import { mobileProfile } from "../controllers/mobile-profile.controller.js";
 import { Router } from "express";
 import { readVisits } from "../controllers/patient-visits.controller.js";
 import { verifyToken, requireRole } from "../middleware/auth.middleware.js";
@@ -20,6 +21,7 @@ router.use((_req, res, next) => {
 router.use(verifyToken);
 router.use(requireRole([UserRole.PATIENT]));
 
+router.route("/mobile-profile").get(mobileProfile).put(mobileProfile);
 router.get("/next-visit", readVisits("next"));
 router.get("/appointments", readVisits("list"));
 router.get("/appointments/:id", readVisits("detail"));

@@ -101,7 +101,7 @@ export function readVisits(mode: Mode): RequestHandler {
           return;
         }
         const row = await Appointment.findOne({ ...base, _id: id.data })
-          .select(projection + " queueNumber")
+          .select(projection + " queueNumber paymentMethod bookedAt")
           .populate<{ doctor: { name: string } | null }>("doctor", "name -_id")
           .lean();
         if (!row) {
@@ -114,6 +114,11 @@ export function readVisits(mode: Mode): RequestHandler {
             ...envelope,
             visit: {
               ...row,
+              cancellation:
+                row.paymentMethod === "ONLINE" &&
+                Date.now() - row.bookedAt?.getTime() <= 1800000
+                  ? "PORTAL"
+                  : "RECEPTION",
               id: String(row._id),
               doctorName: row.doctor?.name ?? null,
             },

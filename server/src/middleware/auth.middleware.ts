@@ -97,13 +97,24 @@ export const verifyToken = async (
         return;
       }
       req.mobileSessionId = decoded.sid;
-      // Only explicitly scoped patient reads are available to a mobile token.
+      // Only explicitly scoped patient operations are available to a mobile token.
       const visitRead =
         req.method === "GET" &&
         req.baseUrl === API_PREFIX + "/patient" &&
         /^\/(?:next-visit|appointments(?:\/[a-f0-9]{24})?)$/.test(req.path);
       const route = req.method + " " + req.baseUrl + req.path;
+      const bookingAccess =
+        req.baseUrl === API_PREFIX + "/appointments" &&
+        ((req.method === "GET" &&
+          ["/doctors-list", "/availability"].includes(req.path)) ||
+          (req.method === "POST" && req.path === "/book"));
+      const profileAccess =
+        req.baseUrl === API_PREFIX + "/patient" &&
+        req.path === "/mobile-profile" &&
+        ["GET", "PUT"].includes(req.method);
       if (
+        !bookingAccess &&
+        !profileAccess &&
         !visitRead &&
         route !== "GET " + API_PREFIX + "/auth/me" &&
         route !== "PUT " + API_PREFIX + "/onboarding/patient-profile"

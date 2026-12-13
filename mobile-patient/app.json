@@ -1,0 +1,17 @@
+{
+  "expo": {
+    "name": "HealOS Patient",
+    "slug": "healos-patient",
+    "version": "0.1.0",
+    "platforms": ["android", "ios"],
+    "userInterfaceStyle": "light",
+    "android": {
+      "package": "com.healos.patient.dev",
+      "allowBackup": false
+    },
+    "ios": {
+      "bundleIdentifier": "com.healos.patient.dev",
+      "supportsTablet": false
+    }
+  }
+}

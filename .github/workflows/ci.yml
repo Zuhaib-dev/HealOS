@@ -18,7 +18,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'npm'
 
       - name: Install dependencies
@@ -29,6 +29,14 @@ jobs:
 
       - name: Typecheck
         run: npm run typecheck
+
+      - name: Test mobile connection handling
+        run: npm test --workspace @healos/mobile-patient
+
+      - name: Bundle patient app for Android and iOS
+        run: npm run export --workspace @healos/mobile-patient
+        env:
+          EXPO_NO_TELEMETRY: '1'
 
       - name: Cache MongoDB Binary
         uses: actions/cache@v4

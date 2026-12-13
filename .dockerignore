@@ -4,6 +4,7 @@ node_modules
 **/.next
 .turbo
 **/.turbo
+mobile-patient/
 dist
 **/dist
 build

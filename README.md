@@ -42,6 +42,7 @@ HealOS is a production-grade hospital information system that unifies every oper
 ```mermaid
 flowchart LR
   Browser["Browser\nRole workspace UI"]
+  Mobile["Expo patient preview"]
   Web["Next.js 16\nApp Router + React 19"]
   API["Express API\nREST /api/v1"]
   Socket["Socket.IO\nReal-time events"]
@@ -51,6 +52,7 @@ flowchart LR
   AI["Gemini AI\nClinical assist"]
 
   Browser --> Web
+  Mobile -->|"GET /health"| API
   Web -->|"JSON + Bearer JWT"| API
   Browser <-->|"Authenticated socket"| Socket
   API --> Mongo
@@ -76,7 +78,7 @@ Client Request
 ```
 
 > [!IMPORTANT]
-> The client route guard is a UX convenience. **API authorization on the server is the security boundary** — every write endpoint re-checks role and ownership independently.
+> The client route guard is a UX convenience. **API authorization on the server is the security boundary.** Review the role and ownership checks for each endpoint before exposing it to a new client.
 
 ---
 
@@ -100,6 +102,10 @@ healos/
 │       ├── lib/api/          Domain API functions (typed Axios wrappers)
 │       ├── lib/socket.ts     Singleton Socket.IO client
 │       └── store/            Zustand state (auth, UI)
+│
+├── mobile-patient/           Expo patient app preview (@healos/mobile-patient)
+│   ├── src/                  React Native UI and Express connection check
+│   └── ROADMAP.md            Architecture review and delivery milestones
 │
 ├── server/                   Express API server (@healos/server)
 │   └── src/
@@ -171,7 +177,7 @@ healos/
 
 ### Prerequisites
 
-- **Node.js 20+** and **npm 10+**
+- **Node.js 22.13+ on the 22.x line** and **npm 10+** for the full monorepo, including mobile. See [mobile setup](./mobile-patient/README.md) for other supported Node versions.
 - **MongoDB** — local service or a MongoDB Atlas URI
 - Docker (optional, for containerized local stack)
 
@@ -251,12 +257,13 @@ npm run dev:server    # → http://localhost:5001
 ## Development Commands
 
 ```bash
-# Run everything (client + server + shared watch)
+# Web development (client + server + shared watch)
 npm run dev
 
 # Individual workspaces
 npm run dev:client
 npm run dev:server
+npm run dev:mobile       # Expo, opt-in
 
 # Quality checks (run against all workspaces via Turborepo)
 npm run typecheck        # tsc --noEmit across all packages
@@ -268,12 +275,14 @@ npm run lint:fix
 npm run format           # Prettier auto-fix
 
 # Build
-npm run build            # Full production build
+npm run build            # Web, server and shared package
 npm run build:client
 npm run build:server
+npm run export -w @healos/mobile-patient  # Android and iOS bundles
 
-# Test (backend only)
+# Tests
 npm run test -w @healos/server
+npm test -w @healos/mobile-patient
 
 # Docker services
 npm run services:up      # Start all Docker services
@@ -302,7 +311,7 @@ Diagnostic orders and reports are separate linked records with explicit lifecycl
 
 ### Real-time Events
 
-Socket.IO runs on the same HTTP server as Express. The server validates the JWT cookie at connection time and validates room-join requests for user and role rooms. Controllers emit targeted events after writes; clients refetch authoritative API state after receiving them. The database is always the source of truth.
+Socket.IO runs on the same HTTP server as Express. The web client uses cookie-based authentication and refetches API state in response to events. Some events are broadcast beyond user rooms. The patient mobile preview uses HTTP only. The [mobile roadmap](./mobile-patient/ROADMAP.md) covers the recipient checks required before enabling real-time features.
 
 ---
 
@@ -311,7 +320,7 @@ Socket.IO runs on the same HTTP server as Express. The server validates the JWT 
 > [!WARNING]
 > This is a software system, not a substitute for clinical governance, local privacy review, or emergency protocols.
 
-- **Server-side authorization is the boundary.** Client route guards are UX only; every API endpoint enforces its own role and ownership checks.
+- **Server-side authorization is the boundary.** Validate role and resource ownership in the API and test with separate accounts.
 - Keep secrets, production patient data, and clinical records out of source control, logs, screenshots, and test fixtures.
 - Diagnostic report contents have workflow-specific verification rules — preserve access restrictions when adding readers or export paths.
 - All clinical and audit actions are attributed to the authenticated user and persisted in domain records.
@@ -324,6 +333,8 @@ Socket.IO runs on the same HTTP server as Express. The server validates the JWT 
 | Document                                                   | Description                                              |
 | ---------------------------------------------------------- | -------------------------------------------------------- |
 | [`client/README.md`](./client/README.md)                   | Frontend architecture, source map, component conventions |
+| [Mobile setup](./mobile-patient/README.md)                 | Android and iOS preview, environment and checks          |
+| [Patient mobile roadmap](./mobile-patient/ROADMAP.md)      | Existing API, privacy gates and implementation plan      |
 | [`server/README.md`](./server/README.md)                   | API architecture, models, algorithms, deployment         |
 | [`packages/shared/README.md`](./packages/shared/README.md) | Shared types, validators, usage                          |
 | [`.env.example`](./.env.example)                           | Full environment variable reference                      |

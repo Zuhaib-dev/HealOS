@@ -1,0 +1,14 @@
+{
+  "extends": ["//"],
+  "tasks": {
+    "dev": {
+      "passThroughEnv": [
+        "ANDROID_HOME",
+        "ANDROID_SDK_ROOT",
+        "EXPO_NO_TELEMETRY",
+        "EXPO_OFFLINE",
+        "EXPO_PUBLIC_API_ORIGIN"
+      ]
+    }
+  }
+}

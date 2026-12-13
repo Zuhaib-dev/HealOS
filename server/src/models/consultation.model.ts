@@ -82,6 +82,7 @@ const consultationSchema = new Schema<IConsultation>(
   { timestamps: true },
 );
 
+consultationSchema.index({ patient: 1, status: 1, _id: -1 });
 consultationSchema.index({ patient: 1, createdAt: -1 });
 consultationSchema.index({ doctor: 1, createdAt: -1 });
 consultationSchema.index({ appointment: 1 });

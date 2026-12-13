@@ -231,3 +231,53 @@ test("stale profile edits are never retried automatically", async (t) => {
   );
   assert.equal(calls, 1);
 });
+
+test("record reads reject unexpected links, mismatched identities and invalid paths without storing data", async (t) => {
+  let reads = 0;
+  const { session, saved } = await setup(t, async (path, init) => {
+    reads++;
+    assert.equal(
+      (init.headers as Record<string, string>).Authorization,
+      "Bearer access",
+    );
+    assert.equal(init.redirect, "error");
+    if (path.endsWith("/preview"))
+      return respond({
+        success: true,
+        externalUrl: "https://example.test/private",
+      });
+    if (path.endsWith(visit.id))
+      return respond({
+        success: true,
+        id: "b".repeat(24),
+        date: visit.date,
+        kind: "consultations",
+        diagnosis: "private",
+        followUp: null,
+      });
+    return respond({
+      success: true,
+      kind: "reports",
+      items: [{ id: visit.id, date: visit.date, title: "private" }],
+      nextCursor: null,
+    });
+  });
+  await assert.rejects(session.reportPreview("https://example.test"));
+  await assert.rejects(session.records("reports", "../bad"));
+  assert.equal(reads, 0);
+  assert.equal((await session.records("reports")).items.length, 1);
+  await assert.rejects(session.record("consultations", visit.id));
+  await assert.rejects(session.reportPreview(visit.id));
+  assert.doesNotMatch(saved() ?? "", /private/);
+});
+
+test("closing a report discards a late image response", async (t) => {
+  const controller = new AbortController();
+  const { session } = await setup(t, async () => {
+    controller.abort();
+    return respond({ success: true, id: visit.id, jpeg: "/9j/AAAA" });
+  });
+  await assert.rejects(session.reportPreview(visit.id, controller.signal), {
+    status: 499,
+  });
+});

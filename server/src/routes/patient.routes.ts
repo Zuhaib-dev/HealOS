@@ -12,6 +12,7 @@ import {
 import { UserRole } from "../models/user.model.js";
 import { upload } from "../controllers/radiology.controller.js";
 
+import { readLibrary } from "../controllers/patient-library.controller.js";
 const router = Router();
 
 router.use((_req, res, next) => {
@@ -22,6 +23,9 @@ router.use(verifyToken);
 router.use(requireRole([UserRole.PATIENT]));
 
 router.route("/mobile-profile").get(mobileProfile).put(mobileProfile);
+router.get("/library/:kind", readLibrary("list"));
+router.get("/library/:kind/:id", readLibrary("detail"));
+router.get("/library/reports/:id/preview", readLibrary("preview"));
 router.get("/next-visit", readVisits("next"));
 router.get("/appointments", readVisits("list"));
 router.get("/appointments/:id", readVisits("detail"));

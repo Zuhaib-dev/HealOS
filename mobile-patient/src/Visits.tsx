@@ -9,9 +9,15 @@ import {
   View,
 } from "react-native";
 import Svg, { Path } from "react-native-svg";
-import type { Visit, VisitDetail, VisitView } from "@healos/shared";
+import type {
+  LibraryKind,
+  Visit,
+  VisitDetail,
+  VisitView,
+} from "@healos/shared";
 import { HealOSMark, Hospital } from "./Artwork";
 import { BookVisit, Profile } from "./Care";
+import { Library } from "./Library";
 import { Action } from "./Form";
 import { AuthError, type PatientSession } from "./session";
 import {
@@ -35,6 +41,11 @@ const tabs = [
     label: "History",
     path: "M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v6l4 2",
   },
+  {
+    id: "records",
+    label: "Records",
+    path: "M3 6h7l2 2h9v12H3ZM12 11v6m-3-3h6",
+  },
 ] as const;
 type Tab = "home" | VisitView;
 type Props = {
@@ -57,7 +68,8 @@ export function Visits({
     () => exit(false, "Session expired. Please sign in again."),
     [exit],
   );
-  const [tab, setTab] = useState<Tab>("home");
+  const [tab, setTab] = useState<Tab | "records">("home");
+  const [kind, setKind] = useState<LibraryKind>("consultations");
   const [id, open] = useState<string>();
   useEffect(() => {
     const subscription = BackHandler.addEventListener(
@@ -118,6 +130,15 @@ export function Visits({
         />
       ) : tool === "profile" ? (
         <Profile session={session} expire={expire} />
+      ) : tab === "records" ? (
+        <Library
+          kind={kind}
+          setKind={setKind}
+          session={session}
+          expire={expire}
+          id={id}
+          open={open}
+        />
       ) : (
         <>
           {!id && tab === "home" && (

@@ -1,6 +1,14 @@
 # HealOS Patient Mobile
 
-This Android-first Expo and TypeScript app uses the same Express API and MongoDB accounts as the web app. Phase 1 covers registration, email verification, password sign-in and recovery, session management and patient onboarding. Phase 2 adds the next visit, upcoming appointments, history and read-only details. Phase 3 adds doctor discovery, in-person booking and profile editing. The [roadmap](./ROADMAP.md) tracks the clinical screens and release checks.
+This Android-first Expo and TypeScript app uses the same Express API and MongoDB accounts as the web app. Phase 1 covers registration, email verification, password sign-in and recovery, session management and patient onboarding. Phase 2 adds the next visit, upcoming appointments, history and read-only details. Phase 3 adds doctor discovery, in-person booking and profile editing. Phase 4 adds the read-only Records tab. The [roadmap](./ROADMAP.md) tracks the clinical screens and release checks.
+
+## Records
+
+Choose **Records** to browse completed consultations, prescription history, verified reports and invoices. Each page has at most ten entries. Pull down to refresh. Open an entry for details, then use Back to return to that page. Prescription dates describe when the record was created. Confirm current treatment with the clinician.
+
+The app requests a reduced-size JPEG only when you tap **View image preview**. Express checks the patient, session and report state again and returns the image inline. The app creates no temporary file. Private local PNG and JPEG inputs up to 8 MiB and 16 megapixels are eligible. Output is limited to 1200 pixels per side and 1 MiB. Use the web portal for originals. Mobile uploads, third-party file links, PDF viewing and payments are outside this release.
+
+For device acceptance, use synthetic data. Check navigation and memory on a low-memory Android device, background the app during a preview request, then sign out and switch accounts. Confirm the old image disappears, no file appears in shared storage and native caches retain no patient data. Repeat on iOS before release.
 
 ## Run from the repository root
 

@@ -122,6 +122,7 @@ invoiceSchema.pre("validate", function () {
   }
 });
 
+invoiceSchema.index({ patient: 1, _id: -1 });
 invoiceSchema.index({ patient: 1, status: 1 });
 invoiceSchema.index({ status: 1 });
 invoiceSchema.index({ createdAt: -1 });

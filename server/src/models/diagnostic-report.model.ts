@@ -149,6 +149,7 @@ const diagnosticReportSchema = new Schema<IDiagnosticReport>(
   { timestamps: true },
 );
 
+diagnosticReportSchema.index({ patient: 1, state: 1, _id: -1 });
 diagnosticReportSchema.index({ patient: 1, createdAt: -1 });
 diagnosticReportSchema.index({ order: 1 });
 

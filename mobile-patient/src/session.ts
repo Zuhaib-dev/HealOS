@@ -3,6 +3,12 @@ import {
   mobileSession,
   mobileMe,
   nextVisitResponse,
+  libraryKind,
+  libraryPage,
+  libraryDetail,
+  libraryQuery,
+  libraryPreview,
+  type LibraryKind,
   visitPageResponse,
   visitDetailResponse,
   visitId,
@@ -297,6 +303,47 @@ export class PatientSession {
     );
     if (!result.success) throw new AuthError(502);
     return result.data.visit;
+  }
+
+  async records(kind: LibraryKind, cursor?: string, signal?: AbortSignal) {
+    if (
+      !libraryKind.safeParse(kind).success ||
+      !libraryQuery.safeParse({ cursor }).success
+    )
+      throw new AuthError(400);
+    const result = libraryPage.safeParse(
+      await this.read(
+        "/patient/library/" + kind + (cursor ? "?cursor=" + cursor : ""),
+        signal,
+      ),
+    );
+    if (
+      !result.success ||
+      result.data.kind !== kind ||
+      (result.data.nextCursor &&
+        (result.data.nextCursor === cursor ||
+          result.data.nextCursor !== result.data.items.at(-1)?.id))
+    )
+      throw new AuthError(502);
+    return result.data;
+  }
+  async record(kind: LibraryKind, id: string, signal?: AbortSignal) {
+    if (!libraryKind.safeParse(kind).success || !visitId.safeParse(id).success)
+      throw new AuthError(400);
+    const result = libraryDetail.safeParse(
+      await this.read("/patient/library/" + kind + "/" + id, signal),
+    );
+    if (!result.success || result.data.kind !== kind || result.data.id !== id)
+      throw new AuthError(502);
+    return result.data;
+  }
+  async reportPreview(id: string, signal?: AbortSignal) {
+    if (!visitId.safeParse(id).success) throw new AuthError(400);
+    const result = libraryPreview.safeParse(
+      await this.read("/patient/library/reports/" + id + "/preview", signal),
+    );
+    if (!result.success || result.data.id !== id) throw new AuthError(502);
+    return "data:image/jpeg;base64," + result.data.jpeg;
   }
 
   async visits(view: VisitView, cursor?: string, signal?: AbortSignal) {

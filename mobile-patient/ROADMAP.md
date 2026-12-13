@@ -82,6 +82,8 @@ Each step includes the work needed on both sides of the API. Keep changes additi
 - Label medication history accurately. Do not infer current treatment from an old consultation. Require clinical review of terminology, units and stale states. Keep AI features outside this scope pending data-processing review.
 - **Exit** — cross-account, unverified, expired and unavailable files stay inaccessible. Test temporary file cleanup after interruption and metadata-only viewing on a low-memory device.
 
+**Implementation update.** The [Records tab](./README.md#records) uses paginated metadata, separate detail reads and authenticated inline previews. The server uses patient-scoped indexes and returns invoice amounts in integer paise. Verify index deployment and private report storage permissions before rollout. Clinical review of labels and units, device memory and native cache checks remain release gates.
+
 ### 5 · Higher-risk integrations and rollout
 
 - Gate online payment on native SDK compatibility, sandbox capture, duplicate callbacks, resume after app termination, reconciliation and refund tests. Never accept client totals as authoritative.

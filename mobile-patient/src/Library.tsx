@@ -1,0 +1,376 @@
+import { useEffect, useState } from "react";
+import {
+  ActivityIndicator,
+  FlatList,
+  Image,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import {
+  libraryKind,
+  type LibraryKind,
+  type LibraryDetail,
+} from "@healos/shared";
+import { AuthError, type PatientSession } from "./session";
+import { clinicDate } from "./visit-display";
+import { Action } from "./Form";
+
+const labels = {
+  consultations: "Consultations",
+  medications: "Medications",
+  reports: "Reports",
+  bills: "Bills",
+};
+const hints = {
+  consultations:
+    "Completed consultations only. Dates show when the record was created.",
+  medications:
+    "Prescription history only. Past prescriptions may no longer apply. Confirm current medicines with your clinician.",
+  reports: "Verified reports only. Open a report to see available results.",
+  bills: "Read-only invoices. Check the web portal for payment options.",
+};
+const rupees = (amount: number) => "₹" + (amount / 100).toFixed(2);
+type Props = {
+  kind: LibraryKind;
+  setKind: (k: LibraryKind) => void;
+  id?: string;
+  open: (id: string) => void;
+  session: PatientSession;
+  expire: () => void;
+};
+type Page = Awaited<ReturnType<PatientSession["records"]>>;
+
+export function Library(props: Props) {
+  return <Category key={props.kind} {...props} />;
+}
+function Category(props: Props) {
+  const [pages, setPages] = useState<string[]>([]);
+  return (
+    <Reader
+      {...props}
+      key={props.id ?? "page-" + pages.length}
+      cursor={pages.at(-1)}
+      page={pages.length + 1}
+      previous={() => setPages(pages.slice(0, -1))}
+      next={(value) => setPages([...pages, value])}
+    />
+  );
+}
+
+function Reader({
+  kind,
+  id,
+  session,
+  expire,
+  setKind,
+  open,
+  cursor,
+  page,
+  previous,
+  next,
+}: Props & {
+  cursor?: string;
+  page: number;
+  previous: () => void;
+  next: (c: string) => void;
+}) {
+  const [data, setData] = useState<Page | LibraryDetail>();
+  const [error, setError] = useState(false);
+  const [attempt, retry] = useState(0);
+  const refresh = () => {
+    setData(undefined);
+    setError(false);
+    retry((n) => n + 1);
+  };
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    const request = id
+      ? session.record(kind, id, signal)
+      : session.records(kind, cursor, signal);
+    request
+      .then((value) => {
+        if (!signal.aborted) setData(value);
+      })
+      .catch((e) => {
+        if (signal.aborted) return;
+        if (e instanceof AuthError && [401, 403].includes(e.status)) expire();
+        else setError(true);
+      });
+    return () => controller.abort();
+  }, [session, expire, id, kind, cursor, attempt]);
+
+  const header = (
+    <View style={s.stack}>
+      <Text style={s.heading} accessibilityRole="header">
+        {id ? labels[kind] : "My records"}
+      </Text>
+      {!id && (
+        <View style={s.wrap}>
+          {libraryKind.options.map((k) => (
+            <Pressable
+              key={k}
+              onPress={() => setKind(k)}
+              accessibilityRole="button"
+              accessibilityState={{ selected: k === kind }}
+              style={[s.chip, k === kind && s.selected]}
+            >
+              <Text style={[s.label, k === kind && s.white]}>{labels[k]}</Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
+      <Text style={s.note}>{hints[kind]}</Text>
+    </View>
+  );
+  if (!data)
+    return (
+      <ScrollView contentContainerStyle={s.page}>
+        {header}
+        {error ? (
+          <View style={s.stack}>
+            <Text accessibilityRole="alert" style={s.body}>
+              Unable to load this record or page.
+            </Text>
+            <Action label="Try again" onPress={refresh} />
+            {cursor && !id && (
+              <Action secondary label="Previous page" onPress={previous} />
+            )}
+          </View>
+        ) : (
+          <ActivityIndicator
+            accessibilityLabel="Loading records"
+            color="#12553F"
+          />
+        )}
+      </ScrollView>
+    );
+  if ("date" in data)
+    return (
+      <ScrollView contentContainerStyle={s.page}>
+        {header}
+        <Text style={s.label}>Recorded {clinicDate(data.date)}</Text>
+        <Details record={data} session={session} expire={expire} />
+      </ScrollView>
+    );
+  const after = data.nextCursor;
+  return (
+    <FlatList
+      contentContainerStyle={s.page}
+      data={data.items}
+      keyExtractor={(row) => row.id}
+      refreshing={false}
+      onRefresh={refresh}
+      ListHeaderComponent={header}
+      ListEmptyComponent={
+        <Text style={s.body}>
+          No {labels[kind].toLowerCase()} available yet.
+        </Text>
+      }
+      renderItem={({ item }) => (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => open(item.id)}
+          style={({ pressed }) => [s.card, s.row, pressed && s.pressed]}
+        >
+          <View style={s.grow}>
+            <Text style={s.title}>{item.title}</Text>
+            <Text style={s.note}>{clinicDate(item.date)}</Text>
+          </View>
+          <Text style={s.heading}>›</Text>
+        </Pressable>
+      )}
+      ListFooterComponent={
+        page > 1 || after ? (
+          <View style={s.stack}>
+            <Text style={s.note}>Page {page}</Text>
+            {after && <Action label="Next page" onPress={() => next(after)} />}
+            {page > 1 && (
+              <Action secondary label="Previous page" onPress={previous} />
+            )}
+          </View>
+        ) : undefined
+      }
+    />
+  );
+}
+
+function Field({ name, value }: { name: string; value?: string | null }) {
+  return value ? (
+    <View>
+      <Text style={s.label}>{name}</Text>
+      <Text style={s.body}>{value}</Text>
+    </View>
+  ) : null;
+}
+type Access = Pick<Props, "session" | "expire">;
+function Details({ record: r, ...access }: Access & { record: LibraryDetail }) {
+  switch (r.kind) {
+    case "consultations":
+      return (
+        <View style={s.card}>
+          <Field
+            name="Diagnosis"
+            value={r.diagnosis || "No diagnosis recorded"}
+          />
+          <Field name="Advice" value={r.advice} />
+          {r.followUp && (
+            <Field
+              name="Recorded follow-up date"
+              value={clinicDate(r.followUp)}
+            />
+          )}
+        </View>
+      );
+    case "medications":
+      return (
+        <>
+          {r.medicines.map((m, i) => (
+            <View key={i} style={s.card}>
+              <Text style={s.title}>{m.name}</Text>
+              <Field name="Dosage" value={m.dosage} />
+              <Field name="Route" value={m.route} />
+              <Field name="Frequency" value={m.frequency} />
+              <Field name="Duration" value={m.duration} />
+              <Field name="Instructions" value={m.instructions} />
+            </View>
+          ))}
+        </>
+      );
+    case "reports":
+      return (
+        <>
+          <View style={s.card}>
+            <Text style={s.title}>{r.title}</Text>
+            <Field name="Findings" value={r.findings} />
+            {r.results.map((v, i) => (
+              <Field
+                key={i}
+                name={v.analyteName}
+                value={[v.value, v.unit, v.flag?.replaceAll("_", " ")]
+                  .filter(Boolean)
+                  .join("  ")}
+              />
+            ))}
+            {!r.findings && !r.results.length && (
+              <Text style={s.note}>No text results available.</Text>
+            )}
+          </View>
+          {r.preview ? (
+            <Preview {...access} id={r.id} />
+          ) : (
+            <Text style={s.note}>
+              No mobile image preview. Check the web portal for the original.
+            </Text>
+          )}
+        </>
+      );
+    case "bills":
+      return (
+        <View style={s.card}>
+          <Text style={s.title}>Invoice · {r.status.toLowerCase()}</Text>
+          {r.items.map((item, i) => (
+            <Field
+              key={i}
+              name={item.description}
+              value={rupees(item.amount)}
+            />
+          ))}
+          <View style={s.rule} />
+          <Field name="Total" value={rupees(r.total)} />
+          <Field name="Insurance coverage" value={rupees(r.insurance)} />
+          <Field name="Paid" value={rupees(r.paid)} />
+          <Text style={s.title}>Balance due {rupees(r.due)}</Text>
+        </View>
+      );
+  }
+}
+function Preview({ session, expire, id }: Access & { id: string }) {
+  const [show, toggle] = useState(false);
+  const [uri, setUri] = useState<string>();
+  const [failed, fail] = useState(false);
+  useEffect(() => {
+    if (!show) return;
+    const controller = new AbortController();
+    session
+      .reportPreview(id, controller.signal)
+      .then((value) => {
+        if (!controller.signal.aborted) setUri(value);
+      })
+      .catch((e) => {
+        if (controller.signal.aborted) return;
+        if (e instanceof AuthError && [401, 403].includes(e.status)) expire();
+        else fail(true);
+      });
+    return () => controller.abort();
+  }, [show, session, expire, id]);
+  return (
+    <View style={s.stack}>
+      <Action
+        secondary
+        label={show ? "Close preview" : "View image preview"}
+        onPress={() => {
+          setUri(undefined);
+          fail(false);
+          toggle(!show);
+        }}
+      />
+      {show &&
+        (failed ? (
+          <Text style={s.note}>
+            Preview unavailable. Check the web portal for the original.
+          </Text>
+        ) : uri ? (
+          <>
+            <Text style={s.note}>
+              Reduced-size preview. Refer to the original for clinical use.
+            </Text>
+            <Image
+              accessibilityLabel="Report preview"
+              source={{ uri, cache: "reload" }}
+              resizeMode="contain"
+              style={s.image}
+              onError={() => fail(true)}
+            />
+          </>
+        ) : (
+          <ActivityIndicator />
+        ))}
+    </View>
+  );
+}
+const s = StyleSheet.create({
+  page: { padding: 20, gap: 14, paddingBottom: 40 },
+  stack: { gap: 14 },
+  grow: { flex: 1, gap: 5 },
+  wrap: { flexDirection: "row", gap: 8, flexWrap: "wrap" },
+  heading: { fontSize: 29, fontWeight: "700", color: "#133D30" },
+  title: { fontSize: 19, fontWeight: "700", color: "#133D30" },
+  label: { fontSize: 15, fontWeight: "600", color: "#12553F" },
+  note: { fontSize: 15, lineHeight: 22, color: "#52695F" },
+  body: { fontSize: 17, lineHeight: 25, color: "#193A31" },
+  chip: {
+    minHeight: 46,
+    justifyContent: "center",
+    backgroundColor: "#E1EFDF",
+    borderRadius: 24,
+    paddingHorizontal: 15,
+  },
+  selected: { backgroundColor: "#12553F" },
+  white: { color: "white" },
+  card: {
+    backgroundColor: "white",
+    borderWidth: 1,
+    borderColor: "#DAE5DC",
+    borderRadius: 18,
+    padding: 18,
+    gap: 14,
+  },
+  row: { flexDirection: "row", alignItems: "center" },
+  pressed: { opacity: 0.7 },
+  rule: { height: 1, backgroundColor: "#DAE5DC" },
+  image: { width: "100%", height: 420 },
+});

@@ -1,6 +1,6 @@
 # HealOS Patient Mobile
 
-This Android-first Expo and TypeScript app uses the same Express API and MongoDB accounts as the web app. Phase 1 covers registration, email verification, password sign-in and recovery, session management and patient onboarding. It stops at a signed-in confirmation. The [roadmap](./ROADMAP.md) tracks the clinical screens and release checks.
+This Android-first Expo and TypeScript app uses the same Express API and MongoDB accounts as the web app. Phase 1 covers registration, email verification, password sign-in and recovery, session management and patient onboarding. Phase 2 adds the next visit, upcoming appointments, history and read-only details. The [roadmap](./ROADMAP.md) tracks the clinical screens and release checks.
 
 ## Run from the repository root
 
@@ -49,7 +49,21 @@ For an override, copy [the example](./.env.example) to `mobile-patient/.env.loca
 - A verified `USER` can become a `PATIENT` by entering a date of birth. Emergency contact name and phone are an optional pair. Staff accounts cannot open patient sessions. The app only receives an account ID, role, verification flag and profile completion flag with its credentials.
 - Express issues ten-minute access tokens and rotates a separate refresh token. A sign-in expires after 30 days by default (`MOBILE_SESSION_DAYS`). Use distinct, randomly generated `JWT_SECRET` and `JWT_REFRESH_SECRET` values on the server. Reuse of a rotated token revokes that sign-in. Password reset revokes all sessions for that account.
 - The app keeps credentials in memory by default. **Remember me** stores only the refresh token and API origin in SecureStore and requires device authentication to return. Avoid this option on shared phones. After five minutes idle, the app locks a remembered session or signs out. Offline sign-out clears local access, but server revocation requires connectivity. A disconnected session can remain valid until expiration or revocation.
-- Native routes use `POST /api/v1/auth/mobile/{register,verify-otp,login,reset-password,refresh,logout}`. Resend and forgot-password share the web endpoints. The mobile access token permits only `GET /api/v1/auth/me` and `PUT /api/v1/onboarding/patient-profile`. Onboarding replaces the credentials and rechecks the account. See the [shared schemas](../packages/shared/src/patient-auth.ts).
+- Native routes use `POST /api/v1/auth/mobile/{register,verify-otp,login,reset-password,refresh,logout}`. Resend and forgot-password share the web endpoints. Mobile access covers `GET /api/v1/auth/me`, `PUT /api/v1/onboarding/patient-profile` and the three visit reads below. Onboarding replaces the credentials and rechecks the account. See the [shared schemas](../packages/shared/src/patient-auth.ts).
+
+## Patient visits
+
+After onboarding, **Home** shows the next appointment or an empty state. **Upcoming** lists future pending and confirmed slots in clinic time, including the current minute. **History** lists past and closed appointments in reverse order. Both lists exclude pending online payments. Select **View details** for the visit type, arrival time and queue number when available. The phone uses the clinic date and time (India, IST) regardless of its own time zone.
+
+| Express read under `/api/v1/patient`                 | Result                                                                                   |
+| ---------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `GET /next-visit`                                    | One visit or `null`                                                                      |
+| `GET /appointments?view=upcoming` or `?view=history` | Up to 10 visits and an optional continuation cursor                                      |
+| `GET /appointments/:id`                              | One owned appointment, with the same unavailable response for missing and unowned visits |
+
+Use **Load more visits** for older pages. Pull down or tap **Refresh** to check for changes. The app clears visible rows when backgrounded and requests fresh data on return or unlock. It does not store appointments on disk or poll in the background. A network failure allows a manual retry. Losing session access returns to sign-in.
+
+For device verification, use synthetic accounts with different schedules. Check an empty schedule, a future appointment, read-only details, a second history page, Android back, offline retry, screen lock and sign-out followed by a different account. Confirm that no prior rows reappear. Repeat on iOS and with large fonts and screen readers before a pilot.
 
 ## Verify
 

@@ -2,6 +2,12 @@ import {
   API_PREFIX,
   mobileSession,
   mobileMe,
+  nextVisitResponse,
+  visitPageResponse,
+  visitDetailResponse,
+  visitId,
+  visitQuery,
+  type VisitView,
   type MobileSession,
   type PatientOnboarding,
 } from "@healos/shared";
@@ -66,10 +72,14 @@ export class PatientSession {
     body?: unknown,
     token?: string,
     method = body ? "POST" : "GET",
+    signal?: AbortSignal,
   ) {
     if (!this.origin) throw new AuthError(0);
     const generation = this.generation;
     const controller = new AbortController();
+    if (signal?.aborted) throw new AuthError(499);
+    const abort = () => controller.abort();
+    signal?.addEventListener("abort", abort);
     this.pending.add(controller);
     const timeout = setTimeout(() => controller.abort(), 15_000);
     try {
@@ -90,6 +100,7 @@ export class PatientSession {
           ? null
           : await response.json().catch(() => null);
       this.ensureCurrent(generation);
+      if (signal?.aborted) throw new AuthError(499);
       if (!response.ok)
         throw new AuthError(
           response.status,
@@ -100,10 +111,12 @@ export class PatientSession {
       return data as unknown;
     } catch (error) {
       this.ensureCurrent(generation);
+      if (signal?.aborted) throw new AuthError(499);
       if (error instanceof AuthError) throw error;
       throw new AuthError(0);
     } finally {
       clearTimeout(timeout);
+      signal?.removeEventListener("abort", abort);
       this.pending.delete(controller);
     }
   }
@@ -233,26 +246,69 @@ export class PatientSession {
     return this.rotation;
   }
 
-  async me() {
+  private async read(path: string, signal?: AbortSignal) {
     const generation = this.generation;
+    if (signal?.aborted) throw new AuthError(499);
     if (Date.now() >= this.validUntil) await this.renew();
     this.ensureCurrent(generation);
     if (!this.account) throw new AuthError(401);
     const token = this.account.token;
     let data;
     try {
-      data = await this.request("/auth/me", undefined, token);
+      data = await this.request(path, undefined, token, "GET", signal);
     } catch (error) {
+      this.ensureCurrent(generation);
       if (!(error instanceof AuthError && error.status === 401)) throw error;
       if (this.account.token === token) await this.renew();
       this.ensureCurrent(generation);
-      data = await this.request("/auth/me", undefined, this.account.token);
+      data = await this.request(
+        path,
+        undefined,
+        this.account.token,
+        "GET",
+        signal,
+      );
     }
     this.ensureCurrent(generation);
-    const result = mobileMe.safeParse(data);
-    if (!result.success || result.data.user.id !== this.account.user.id)
+    return data;
+  }
+
+  async me() {
+    const result = mobileMe.safeParse(await this.read("/auth/me"));
+    if (!result.success || result.data.user.id !== this.account?.user.id)
       throw new AuthError(401);
     return result.data.user;
+  }
+
+  async nextVisit(signal?: AbortSignal) {
+    const result = nextVisitResponse.safeParse(
+      await this.read("/patient/next-visit", signal),
+    );
+    if (!result.success) throw new AuthError(502);
+    return result.data.visit;
+  }
+
+  async visits(view: VisitView, cursor?: string, signal?: AbortSignal) {
+    if (!visitQuery.safeParse({ view, cursor }).success)
+      throw new AuthError(400);
+    const path =
+      "/patient/appointments?view=" +
+      view +
+      (cursor ? "&cursor=" + cursor : "");
+    const result = visitPageResponse.safeParse(await this.read(path, signal));
+    if (!result.success || (cursor && result.data.nextCursor === cursor))
+      throw new AuthError(502);
+    return result.data;
+  }
+
+  async visitDetail(id: string, signal?: AbortSignal) {
+    if (!visitId.safeParse(id).success) throw new AuthError(400);
+    const result = visitDetailResponse.safeParse(
+      await this.read("/patient/appointments/" + id, signal),
+    );
+    if (!result.success || result.data.visit.id !== id)
+      throw new AuthError(502);
+    return result.data.visit;
   }
 
   async onboard(details: PatientOnboarding) {

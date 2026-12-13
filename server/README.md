@@ -209,6 +209,8 @@ Socket.IO runs on the same HTTP server as Express (`app.ts` passes the server to
 
 The [patient workspace guide](../mobile-patient/README.md) describes the native endpoints and local Android setup. Mobile sign-ins have their own MongoDB session record and audience. A refresh rotates its stored digest atomically. Apply the TTL indexes on `MobileSession.expiresAt` and `AuthWindow.expiresAt` in environments where automatic index creation is disabled. The API checks expiry independently of background cleanup. Existing web sign-ins retain their response shape. Onboarding a new patient returns a replacement web token when the role changes.
 
+The [patient visit routes](./src/controllers/patient-visits.controller.ts) require a verified patient and complete profile. The server filters each read and cursor by the authenticated account, projects only display fields, and records a pseudonymous access outcome. Keep audit data access restricted. For deployments with automatic indexing disabled, build the appointment index `{ patient: 1, date: 1, timeSlot: 1, _id: 1 }` and confirm the patient profile unique index on `user` before enabling these routes. Check query plans before retiring an older index. The existing web dashboard API remains available to web sessions.
+
 ## Security
 
 > [!WARNING]

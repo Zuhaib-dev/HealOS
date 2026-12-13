@@ -1,4 +1,4 @@
-const clinicTimeZone = "Asia/Kolkata";
+export const clinicTimeZone = "Asia/Kolkata";
 
 export function getClinicDateKey(date: Date = new Date()): string {
   const parts = new Intl.DateTimeFormat("en-CA", {

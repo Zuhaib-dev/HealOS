@@ -81,11 +81,28 @@ it("issues a minimal mobile session, promotes a verified user and replaces stale
   expect((await PatientProfile.findOne({ user: session.user.id }))?.dob).toBe(
     "2000-02-29",
   );
+  expect(await PatientProfile.countDocuments({ user: session.user.id })).toBe(
+    1,
+  );
   await me(next.token).expect(200);
   await api
     .get("/api/v1/patient/dashboard")
     .auth(next.token, { type: "bearer" })
     .expect(403);
+});
+
+it("a concurrent onboarding attempt cannot replace the first saved profile", async () => {
+  const session = await register();
+  const dates = ["1991-01-01", "2000-05-01"];
+  const replies = await Promise.all(
+    dates.map((dob) => save(session.token, { dob })),
+  );
+  const winner = replies.findIndex((r) => r.status === 200);
+  expect(winner).toBeGreaterThanOrEqual(0);
+  expect([401, 409]).toContain(replies[1 - winner]!.status);
+  const rows = await PatientProfile.find({ user: session.user.id }).lean();
+  expect(rows).toHaveLength(1);
+  expect(rows[0]?.dob).toBe(dates[winner]);
 });
 
 it("rotates once, detects reuse, and isolates sign-ins on different devices", async () => {

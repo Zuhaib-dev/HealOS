@@ -52,7 +52,7 @@ flowchart LR
   AI["Gemini AI\nClinical assist"]
 
   Browser --> Web
-  Mobile -->|"Health, authentication and patient onboarding"| API
+  Mobile -->|"Authentication, onboarding and patient visits"| API
   Web -->|"JSON + Bearer JWT"| API
   Browser <-->|"Authenticated socket"| Socket
   API --> Mongo

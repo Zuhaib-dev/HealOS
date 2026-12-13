@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { readVisits } from "../controllers/patient-visits.controller.js";
 import { verifyToken, requireRole } from "../middleware/auth.middleware.js";
 import {
   getPatientDashboard,
@@ -12,9 +13,16 @@ import { upload } from "../controllers/radiology.controller.js";
 
 const router = Router();
 
+router.use((_req, res, next) => {
+  res.set("Cache-Control", "private, no-store");
+  next();
+});
 router.use(verifyToken);
 router.use(requireRole([UserRole.PATIENT]));
 
+router.get("/next-visit", readVisits("next"));
+router.get("/appointments", readVisits("list"));
+router.get("/appointments/:id", readVisits("detail"));
 router.get("/dashboard", getPatientDashboard);
 router.get("/billing", getPatientBilling);
 router.get("/records", getPatientRecords);

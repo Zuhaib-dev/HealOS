@@ -97,9 +97,14 @@ export const verifyToken = async (
         return;
       }
       req.mobileSessionId = decoded.sid;
-      // Grant the native client only the two protected operations it currently uses.
+      // Only explicitly scoped patient reads are available to a mobile token.
+      const visitRead =
+        req.method === "GET" &&
+        req.baseUrl === API_PREFIX + "/patient" &&
+        /^\/(?:next-visit|appointments(?:\/[a-f0-9]{24})?)$/.test(req.path);
       const route = req.method + " " + req.baseUrl + req.path;
       if (
+        !visitRead &&
         route !== "GET " + API_PREFIX + "/auth/me" &&
         route !== "PUT " + API_PREFIX + "/onboarding/patient-profile"
       ) {

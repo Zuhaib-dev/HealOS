@@ -111,7 +111,9 @@ const appointmentSchema = new Schema<IAppointment>(
   { timestamps: true },
 );
 
-appointmentSchema.index({ patient: 1, date: 1 });
+// Also covers the patient/date prefix. Keep the existing deployed index until
+// the ordered index is built and query plans have been checked in staging.
+appointmentSchema.index({ patient: 1, date: 1, timeSlot: 1, _id: 1 });
 appointmentSchema.index({ doctor: 1, date: 1 });
 appointmentSchema.index({ status: 1, date: 1 });
 appointmentSchema.index(

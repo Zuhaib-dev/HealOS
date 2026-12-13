@@ -8,7 +8,7 @@ This review follows the checked-in web client, Express handlers, models and test
 
 ## Implementation status
 
-Phases 0 and 1 have an Expo preview and automated checks. The [setup guide](./README.md) describes the current API, account flows and phone connection. Device checks for lock, process death, reinstall and account switching and a test of mail delivery are still required before a patient pilot. The architecture findings below record the original baseline for planning.
+Phases 0 through 2 have an Expo preview and automated checks. The read-only visit screens still need native device acceptance testing. The [setup guide](./README.md) describes the current API, account flows and phone connection. Device checks for lock, process death, reinstall and account switching and a test of mail delivery are still required before a patient pilot. The architecture findings below record the original baseline for planning.
 
 ## How the mobile app fits
 
@@ -65,6 +65,8 @@ Each step includes the work needed on both sides of the API. Keep changes additi
 - Add a proposed `GET /patient/next-visit` behind the existing patient guard. Derive identity from the verified user. Return one eligible appointment or null, including only display fields. Respect clinic time, status and pending-payment exclusions. Test midnight, empty results, cancelled visits and two accounts.
 - Add a patient-scoped, paginated appointment list and read-only detail. Provide loading, empty, retry, offline and session-expired states. Refresh on visible foreground return and pull-to-refresh. Prevent unbounded retries and background polling.
 - **Exit** — synthetic sign-in → next visit → history → logout on both platforms. Meet the privacy and performance checks below before a limited Android pilot.
+
+**Local checks on 13 December 2026.** The authenticated next-visit endpoint handled four batches of 25 concurrent synthetic patients in a disposable MongoDB database with 1,001 visits per patient. The local p95 was 175 ms, the largest response was 224 bytes and the audit collection contained 100 outcomes. A separate index comparison on future visits at 10, 1,000 and 10,000 rows examined one document at each size with the ordered index. These are local measurements. Production query plans, device frame rates, cold starts and the Android and iOS journeys remain release checks.
 
 ### 3 · Booking and profile
 

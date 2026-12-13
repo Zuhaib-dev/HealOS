@@ -1,0 +1,177 @@
+import assert from "node:assert/strict";
+import { test, type TestContext } from "node:test";
+import { PatientSession } from "../src/session.ts";
+import { clinicDate, clinicTime, doctor, slot } from "../src/visit-display.ts";
+
+const user = {
+  id: "patient",
+  role: "PATIENT",
+  isEmailVerified: true,
+  profileComplete: true,
+};
+const signedIn = {
+  success: true,
+  user,
+  token: "access",
+  refreshToken: "refresh",
+  expiresIn: 600,
+};
+const visit = {
+  id: "a".repeat(24),
+  date: "2027-01-01",
+  timeSlot: "12:05",
+  slotEndTime: "12:35",
+  department: "Sample department",
+  doctorName: "Dr. Test",
+  status: "CONFIRMED",
+  type: "IN_PERSON",
+} as const;
+const envelope = { success: true, timeZone: "Asia/Kolkata" };
+const one = { ...envelope, visit };
+const respond = (body: unknown, status = 200) =>
+  Response.json(body, { status });
+
+async function setup(
+  t: TestContext,
+  handle: (path: string, init: RequestInit) => Promise<Response>,
+) {
+  const origin = "https://dev.example.test";
+  let saved: string | null = null;
+  const session = new PatientSession(origin, {
+    async read() {
+      return saved;
+    },
+    async write(value) {
+      saved = value;
+    },
+    async clear() {
+      saved = null;
+    },
+  });
+  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    const path = url.replace(origin + "/api/v1", "");
+    if (path === "/auth/mobile/login") return respond(signedIn);
+    if (path === "/auth/me") return respond({ success: true, user });
+    if (path === "/auth/mobile/logout")
+      return new Response(null, { status: 204 });
+    return handle(path, init);
+  });
+  await session.signIn("login", {}, true);
+  return { session, saved: () => saved };
+}
+test("clinic dates and 12-hour time labels stay independent of phone time zone", () => {
+  assert.match(clinicDate(visit.date), /1 Jan,? 2027/);
+  assert.equal(clinicTime("00:00"), "12:00 am");
+  assert.equal(clinicTime("23:59"), "11:59 pm");
+  assert.equal(slot(visit), "12:05 pm – 12:35 pm");
+  assert.equal(doctor(visit), "Dr. Test");
+  assert.equal(
+    doctor({ ...visit, doctorName: null }),
+    "Clinician to be confirmed",
+  );
+});
+
+test("reads next, history and detail with no patient selector or persistent visit data", async (t) => {
+  const paths: string[] = [];
+  const { session, saved } = await setup(t, async (path, init) => {
+    paths.push(path);
+    assert.equal(init.method, "GET");
+    assert.equal(
+      new Headers(init.headers).get("Authorization"),
+      "Bearer access",
+    );
+    assert.equal(init.credentials, "omit");
+    assert.equal(init.body, undefined);
+    if (path.includes("?"))
+      return respond({ ...envelope, visits: [visit], nextCursor: null });
+    return respond({
+      ...envelope,
+      visit: { ...visit, queueNumber: 7, notes: "sensitive" },
+    });
+  });
+  assert.deepEqual(await session.nextVisit(), visit);
+  assert.deepEqual((await session.visits("history", visit.id)).visits, [visit]);
+  assert.deepEqual(await session.visitDetail(visit.id), {
+    ...visit,
+    queueNumber: 7,
+  });
+  assert.deepEqual(paths, [
+    "/patient/next-visit",
+    "/patient/appointments?view=history&cursor=" + visit.id,
+    "/patient/appointments/" + visit.id,
+  ]);
+  assert.deepEqual(JSON.parse(saved()!), {
+    origin: "https://dev.example.test",
+    refreshToken: "refresh",
+  });
+});
+
+test("distinguishes empty, offline and malformed responses without automatic retries", async (t) => {
+  let calls = 0;
+  const { session } = await setup(t, async () => {
+    if (++calls === 1) return respond({ ...envelope, visit: null });
+    if (calls === 2) throw new Error("offline");
+    return respond({ ...one, timeZone: "UTC" });
+  });
+  assert.equal(await session.nextVisit(), null);
+  await assert.rejects(session.nextVisit(), { status: 0 });
+  await assert.rejects(session.nextVisit(), { status: 502 });
+  assert.equal(calls, 3);
+});
+
+test("rejects unexpected visit ids, invalid cursors and oversized pages", async (t) => {
+  let calls = 0;
+  const { session } = await setup(t, async () =>
+    ++calls === 1
+      ? respond(one)
+      : respond({
+          ...envelope,
+          visits: Array(11).fill(visit),
+          nextCursor: null,
+        }),
+  );
+  await assert.rejects(session.visits("history", "bad&patient=x"), {
+    status: 400,
+  });
+  await assert.rejects(session.visitDetail("../dashboard"), { status: 400 });
+  await assert.rejects(session.visitDetail("b".repeat(24)), { status: 502 });
+  await assert.rejects(session.visits("upcoming"), { status: 502 });
+  assert.equal(calls, 2);
+});
+
+test("bounds an expired visit read to one refresh and one retry", async (t) => {
+  let reads = 0,
+    refresh = 0;
+  const { session } = await setup(t, async (path) => {
+    if (path.endsWith("/refresh")) {
+      refresh++;
+      return respond({ ...signedIn, token: "new", refreshToken: "rotated" });
+    }
+    reads++;
+    return respond({}, 401);
+  });
+  await assert.rejects(session.nextVisit(), { status: 401 });
+  assert.equal(reads, 2);
+  assert.equal(refresh, 1);
+});
+
+test("ignores late clinical responses after leaving a screen or signing out", async (t) => {
+  let resolve: (r: Response) => void = () => {};
+  const { session, saved } = await setup(
+    t,
+    async () =>
+      new Promise<Response>((done) => {
+        resolve = done;
+      }),
+  );
+  const abort = new AbortController();
+  const first = session.nextVisit(abort.signal);
+  abort.abort();
+  resolve(respond(one));
+  await assert.rejects(first, { status: 499 });
+  const pending = session.visitDetail(visit.id);
+  await session.logout();
+  resolve(respond(one));
+  await assert.rejects(pending, { status: 499 });
+  assert.equal(saved(), null);
+});

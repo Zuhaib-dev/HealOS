@@ -81,17 +81,32 @@ export const updatePatientProfile = async (
       return;
     }
 
-    // Native access is limited to initial setup. The unique user index also
-    // prevents two concurrent submissions from replacing a completed record.
-    const initialSetup = mobile && user.role === UserRole.PATIENT;
-    const profile = await PatientProfile.findOneAndUpdate(
-      {
-        user: user._id,
-        ...(initialSetup ? { isComplete: { $ne: true } } : {}),
-      },
-      { $set: { ...parsed.data, isComplete: true } },
-      { upsert: true, new: true, runValidators: true },
-    );
+    // Never upsert a second record when an existing profile is complete.
+    // Conditional updates protect against another device finishing setup first.
+    const existing = mobile
+      ? await PatientProfile.findOne({ user: user._id })
+          .select("isComplete")
+          .lean()
+      : null;
+    const profile =
+      existing?.isComplete && user.role === UserRole.USER
+        ? existing // A previous attempt saved the profile but missed role promotion.
+        : await PatientProfile.findOneAndUpdate(
+            {
+              user: user._id,
+              ...(mobile ? { isComplete: { $ne: true } } : {}),
+              ...(existing ? { _id: existing._id } : {}),
+            },
+            { $set: { ...parsed.data, isComplete: true } },
+            { upsert: !existing, new: true, runValidators: true },
+          );
+    if (!profile) {
+      res.status(409).json({
+        success: false,
+        message: "Please check your current profile status.",
+      });
+      return;
+    }
     let account = user;
     let token: string | undefined;
     if (user.role === UserRole.USER) {

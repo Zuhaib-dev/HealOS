@@ -8,7 +8,7 @@ if (process.env.NODE_ENV === "production" && process.env.SENTRY_DSN) {
     integrations: [nodeProfilingIntegration()],
     tracesSampleRate: 0,
     beforeSend(event) {
-      if (/\/(auth|onboarding)(\/|$)/.test(event.request?.url || ""))
+      if (/\/(auth|onboarding|patient)(\/|$)/.test(event.request?.url || ""))
         return null;
       delete event.request;
       delete event.user;

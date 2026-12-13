@@ -24,6 +24,7 @@ import {
 } from "@healos/shared";
 import { HealOSMark, Hospital } from "./Artwork";
 import { Action, Field } from "./Form";
+import { Visits } from "./Visits";
 import { apiOrigin, AuthError, PatientSession } from "./session";
 import { savedSession, vault, verifyDevice } from "./device";
 import { checkHealth } from "./health";
@@ -58,11 +59,6 @@ const screens = {
     "Enter your date of birth. You can also add an emergency contact.",
     "Save profile",
   ],
-  ready: [
-    "You’re signed in",
-    "Your patient profile is ready. You can safely sign out on this device.",
-    "Sign out",
-  ],
   locked: [
     "Session locked",
     "Confirm your identity on this device to continue.",
@@ -74,7 +70,7 @@ const screens = {
     "Check connection",
   ],
 } as const;
-type Screen = keyof typeof screens;
+type Screen = keyof typeof screens | "ready";
 const passwordHint =
   "Use at least 8 characters, including uppercase and lowercase letters, a number and a symbol. Maximum 72 bytes.";
 
@@ -214,7 +210,7 @@ function PatientApp() {
         }
         return;
       }
-      if (!checkIdle() && authenticated && !working.current) {
+      if (!checkIdle() && screen === "onboard" && !working.current) {
         const id = operation.current;
         void session
           .me()
@@ -249,10 +245,7 @@ function PatientApp() {
 
   async function submit(resend = false) {
     if (working.current) return;
-    if (screen === "ready") {
-      exit();
-      return;
-    }
+    if (screen === "ready") return;
     if (!origin) {
       setError("This app needs a valid HTTPS server address.");
       return;
@@ -396,6 +389,19 @@ function PatientApp() {
     }
   }
 
+  if (screen === "ready") {
+    return (
+      <SafeAreaView
+        style={styles.screen}
+        onTouchStart={() => {
+          lastAction.current = Date.now();
+        }}
+      >
+        <StatusBar barStyle="dark-content" />
+        <Visits session={session} exit={exit} covered={covered} />
+      </SafeAreaView>
+    );
+  }
   const [heading, description, action] = screens[screen];
   const hasPassword =
     screen === "login" || screen === "register" || screen === "reset";
@@ -427,9 +433,7 @@ function PatientApp() {
             <ActivityIndicator color="#12553F" />
           ) : (
             <View style={styles.body}>
-              {(screen === "ready" ||
-                screen === "locked" ||
-                screen === "help") && (
+              {(screen === "locked" || screen === "help") && (
                 <View style={styles.illustration}>
                   <Hospital />
                 </View>
@@ -585,22 +589,18 @@ function PatientApp() {
                   />
                 </>
               ) : (
-                screen !== "ready" && (
-                  <Action
-                    secondary
-                    disabled={busy}
-                    label={
-                      authenticated || screen === "locked"
-                        ? "Sign out"
-                        : "Back to sign in"
-                    }
-                    onPress={() =>
-                      authenticated || screen === "locked"
-                        ? exit()
-                        : go("login")
-                    }
-                  />
-                )
+                <Action
+                  secondary
+                  disabled={busy}
+                  label={
+                    authenticated || screen === "locked"
+                      ? "Sign out"
+                      : "Back to sign in"
+                  }
+                  onPress={() =>
+                    authenticated || screen === "locked" ? exit() : go("login")
+                  }
+                />
               )}
             </View>
           )}

@@ -74,6 +74,7 @@ export function Hospital() {
 }
 
 const paths = {
+  messages: "M4 5h16v11H9l-5 4zM8 9h8M8 12h5",
   book: "M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM7 3v4m10-4v4M3 10h18m-9 3v5m-2.5-2.5h5",
   profile: "M16 8a4 4 0 1 1-8 0a4 4 0 1 1 8 0ZM4 21a8 7 0 0 1 16 0",
   reports: "M5 3h10l4 4v14H5ZM14 3v5h5M8 17v-3m4 3v-6m4 6v-4",

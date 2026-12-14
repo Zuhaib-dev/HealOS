@@ -366,3 +366,55 @@ test("page requests bind the response to the requested page", async (t) => {
   await assert.rejects(session.reportPage(visit.id, 2));
   await assert.rejects(session.reportPage(visit.id, 0));
 });
+
+test("invoice checkout checks the amount and callback before submitting verification", async (t) => {
+  const callback = {
+    razorpay_order_id: "order_Test",
+    razorpay_payment_id: "pay_Test",
+    razorpay_signature: "a".repeat(64),
+  };
+  let verified = 0;
+  const { session, saved } = await setup(t, async (path, init) => {
+    if (path === "/payment/mobile-invoice")
+      return respond({ success: true, available: true });
+    if (path.endsWith("/order")) {
+      assert.deepEqual(JSON.parse(String(init.body)), { invoiceId: visit.id });
+      return respond({
+        success: true,
+        keyId: "rzp_test_Test",
+        order: {
+          id: callback.razorpay_order_id,
+          amount: 4200,
+          currency: "INR",
+          status: "created",
+        },
+      });
+    }
+    assert.equal(path, "/payment/mobile-invoice/verify");
+    verified++;
+    assert.deepEqual(JSON.parse(String(init.body)), {
+      invoiceId: visit.id,
+      ...callback,
+    });
+    return respond({ success: true });
+  });
+  await assert.rejects(
+    session.payInvoice(visit.id, 1, () =>
+      assert.fail("Stale amount opened checkout"),
+    ),
+  );
+  await assert.rejects(
+    session.payInvoice(visit.id, 4200, async () => ({
+      ...callback,
+      razorpay_order_id: "order_Other",
+    })),
+  );
+  await session.payInvoice(visit.id, 4200);
+  assert.equal(verified, 0);
+  await session.payInvoice(visit.id, 4200, async (order) => {
+    assert.equal(order.amount, 4200);
+    return callback;
+  });
+  assert.equal(verified, 1);
+  assert.ok(!saved()?.includes(callback.razorpay_payment_id));
+});

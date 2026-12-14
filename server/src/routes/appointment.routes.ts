@@ -14,6 +14,7 @@ import { PatientProfile } from "../models/patient-profile.model.js";
 import { UserRole } from "../models";
 
 import {
+  listMessageVisits,
   thread,
   notifications,
 } from "../controllers/visit-thread.controller.js";
@@ -51,6 +52,13 @@ const patientAccess: import("express").RequestHandler = async (
 router.get("/doctors-list", verifyToken, patientAccess, getAvailableDoctors);
 router.get("/availability", verifyToken, patientAccess, getDoctorAvailability);
 
+router.get(
+  "/message-visits",
+  verifyToken,
+  patientAccess,
+  requireRole([UserRole.PATIENT]),
+  listMessageVisits,
+);
 const participants = [
   verifyToken,
   patientAccess,

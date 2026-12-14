@@ -1,5 +1,9 @@
 import {
   API_PREFIX,
+  messageVisits,
+  checkoutAvailability,
+  checkoutCallback,
+  sandboxOrder,
   messageInput,
   visitThread,
   notificationSettings,
@@ -72,6 +76,12 @@ export class AuthError extends Error {
 }
 
 export class PatientSession {
+  private nativeCheckoutOpen = false;
+
+  isNativeCheckoutOpen() {
+    return this.nativeCheckoutOpen;
+  }
+
   private account: MobileSession | null = null;
   private validUntil = 0;
   private generation = 0;
@@ -361,6 +371,12 @@ export class PatientSession {
       throw new AuthError(502);
     return result.data;
   }
+  async messageVisits(signal?: AbortSignal) {
+    return messageVisits.parse(
+      await this.read("/appointments/message-visits", signal),
+    ).visits;
+  }
+
   async thread(
     id: string,
     input?: { text: string; key: string },
@@ -393,6 +409,57 @@ export class PatientSession {
         : await this.write(path, pushInput.parse({ token }), "PUT"),
     );
   }
+  async invoiceCheckoutAvailable(signal?: AbortSignal) {
+    if (!this.origin?.startsWith("https://")) return false;
+    return checkoutAvailability.parse(
+      await this.read("/payment/mobile-invoice", signal),
+    ).available;
+  }
+
+  async payInvoice(
+    id: string,
+    expectedAmount: number,
+    open?: (details: {
+      key: string;
+      order_id: string;
+      amount: number;
+      currency: "INR";
+    }) => Promise<unknown>,
+  ) {
+    const generation = this.generation;
+    if (!(await this.invoiceCheckoutAvailable())) throw new AuthError(403);
+    this.ensureCurrent(generation);
+    const invoiceId = visitId.parse(id);
+    const path = "/payment/mobile-invoice";
+    const result = sandboxOrder.parse(
+      await this.write(path + "/order", { invoiceId }, "POST"),
+    );
+    this.ensureCurrent(generation);
+    if (result.paymentApplied || !open) return;
+    if (
+      !result.order ||
+      !result.keyId ||
+      result.order.amount !== expectedAmount
+    )
+      throw new AuthError(409);
+    this.nativeCheckoutOpen = true;
+    let receipt: unknown;
+    try {
+      receipt = await open({
+        key: result.keyId,
+        order_id: result.order.id,
+        amount: result.order.amount,
+        currency: result.order.currency,
+      });
+    } finally {
+      this.nativeCheckoutOpen = false;
+    }
+    const details = checkoutCallback.parse(receipt);
+    this.ensureCurrent(generation);
+    if (details.razorpay_order_id !== result.order.id) throw new AuthError(409);
+    await this.write(path + "/verify", { invoiceId, ...details }, "POST");
+  }
+
   async reportPreview(id: string, signal?: AbortSignal) {
     return (await this.reportPage(id, 1, signal)).uri;
   }
@@ -519,6 +586,7 @@ export class PatientSession {
   }
 
   private invalidate() {
+    this.nativeCheckoutOpen = false;
     this.generation++;
     this.pending.forEach((controller) => controller.abort());
     this.account = null;

@@ -9,6 +9,7 @@ import {
   Image,
   Pressable,
   ScrollView,
+  RefreshControl,
   StyleSheet,
   Text,
   View,
@@ -18,6 +19,7 @@ import {
   type LibraryKind,
   type LibraryDetail,
 } from "@healos/shared";
+import { InvoiceCheckout } from "./InvoiceCheckout";
 import { PortalAction } from "./VisitTools";
 import { AuthError, type PatientSession } from "./session";
 import { clinicDate } from "./visit-display";
@@ -167,10 +169,20 @@ function Reader({
     );
   if ("date" in data)
     return (
-      <ScrollView contentContainerStyle={s.page}>
+      <ScrollView
+        contentContainerStyle={s.page}
+        refreshControl={
+          <RefreshControl refreshing={false} onRefresh={refresh} />
+        }
+      >
         {header}
         <Text style={s.label}>Recorded {clinicDate(data.date)}</Text>
-        <Details record={data} session={session} expire={expire} />
+        <Details
+          record={data}
+          session={session}
+          expire={expire}
+          refresh={refresh}
+        />
       </ScrollView>
     );
   const after = data.nextCursor;
@@ -224,7 +236,11 @@ function Field({ name, value }: { name: string; value?: string | null }) {
   ) : null;
 }
 type Access = Pick<Props, "session" | "expire">;
-function Details({ record: r, ...access }: Access & { record: LibraryDetail }) {
+function Details({
+  record: r,
+  refresh,
+  ...access
+}: Access & { record: LibraryDetail; refresh: () => void }) {
   switch (r.kind) {
     case "consultations":
       return (
@@ -302,7 +318,15 @@ function Details({ record: r, ...access }: Access & { record: LibraryDetail }) {
           <Field name="Paid" value={rupees(r.paid)} />
           <Text style={s.title}>Balance due {rupees(r.due)}</Text>
           {r.due > 0 && r.status !== "CANCELLED" && (
-            <PortalAction page="billing" />
+            <>
+              <InvoiceCheckout
+                session={access.session}
+                id={r.id}
+                due={r.due}
+                refresh={refresh}
+              />
+              <PortalAction page="billing" />
+            </>
           )}
         </View>
       );

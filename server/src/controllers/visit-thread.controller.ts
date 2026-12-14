@@ -7,7 +7,13 @@ import {
 } from "node:crypto";
 import { model, Schema } from "mongoose";
 import type { RequestHandler } from "express";
-import { messageInput, pushInput, visitId, visitThread } from "@healos/shared";
+import {
+  messageVisits,
+  messageInput,
+  pushInput,
+  visitId,
+  visitThread,
+} from "@healos/shared";
 import {
   Appointment,
   PatientProfile,
@@ -222,3 +228,67 @@ async function notify(patient: string) {
     ),
   });
 }
+
+export const listMessageVisits: RequestHandler = async (req, res) => {
+  if (!secret) {
+    res.sendStatus(503);
+    return;
+  }
+  const user = req.user!;
+  try {
+    if (
+      !user.isEmailVerified ||
+      !(await PatientProfile.exists({ user: user.id, isComplete: true }))
+    ) {
+      res.sendStatus(403);
+      return;
+    }
+    const rows = await Appointment.find({
+      patient: user.id,
+      status: { $in: ["CONFIRMED", "IN_PROGRESS"] },
+      paymentStatus: { $ne: "PENDING_ONLINE" },
+    })
+      .sort({ date: -1, timeSlot: -1 })
+      .select("_id doctor date department")
+      .limit(20)
+      .lean();
+    const ids = rows.map((row) => row.doctor);
+    const approved = await ProfessionalProfile.find({
+      user: { $in: ids },
+      requestedRole: UserRole.DOCTOR,
+      status: "APPROVED",
+    })
+      .select("user")
+      .lean();
+    const doctors = await User.find({
+      _id: { $in: approved.map((profile) => profile.user) },
+      role: UserRole.DOCTOR,
+    })
+      .select("name")
+      .lean();
+    const names = new Map(
+      doctors.map((doctor) => [String(doctor._id), doctor.name]),
+    );
+    const visits = rows.flatMap((row) => {
+      const name = names.get(String(row.doctor))?.trim().slice(0, 180);
+      return name
+        ? [
+            {
+              id: String(row._id),
+              doctor: name,
+              date: row.date,
+              department: row.department.slice(0, 180),
+            },
+          ]
+        : [];
+    });
+    await logAudit(
+      digest("actor:" + user.id),
+      "Visit messaging list 200",
+      "self",
+    );
+    res.json(messageVisits.parse({ success: true, visits }));
+  } catch {
+    res.sendStatus(503);
+  }
+};

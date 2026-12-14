@@ -208,6 +208,7 @@ function PatientApp() {
           state === "background" &&
           authenticated &&
           !working.current &&
+          !session.isNativeCheckoutOpen() &&
           session.lock()
         ) {
           operation.current++;

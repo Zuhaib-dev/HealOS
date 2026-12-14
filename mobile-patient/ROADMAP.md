@@ -19,6 +19,8 @@ The earlier milestones below record the work already delivered. The remaining pa
 | **One · Core patient journey**            | Dedicated Android development and bundled test APKs. Verify that new accounts, booking, fees, visit changes, and records work across mobile and the existing web portals. Provide entry points for browser checkout and video visits. Finish device acceptance with test accounts and sandbox payment credentials. |
 | **Two · Native integrations and release** | Integrate and validate native checkout, reconciliation and refunds, and native video with call recovery. Complete messaging, attachments, and notifications. Finish the records viewer, session and privacy review, accessibility, performance, Android and iOS device testing, and signed release rollout.        |
 
+**Phase Two progress.** The app can open native Razorpay test checkout for an existing invoice and use the shared server verification and reconciliation flow. The Home screen lists active visits eligible for doctor messaging. Native video, online booking advances, provider refund workflows, communication upgrades and release acceptance remain open.
+
 See the [Android testing guide](./ANDROID.md) for installation, replica-set testing, and browser setup.
 
 ## How the mobile app fits

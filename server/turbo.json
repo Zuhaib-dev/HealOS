@@ -6,6 +6,7 @@
         "MONGODB_URI",
         "PORT",
         "DEV_WEB_ORIGIN",
+        "MOBILE_CHECKOUT",
         "HEALOS_BIND_HOST",
         "MOBILE_ACCESS",
         "MOBILE_PILOT_IDS"

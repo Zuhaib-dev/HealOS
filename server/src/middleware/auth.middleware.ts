@@ -130,13 +130,23 @@ export const verifyToken = async (
             (/^\/[a-f0-9]{24}\/change$/.test(req.path) ||
               req.path === "/notifications")) ||
           (req.method === "GET" &&
-            ["/doctors-list", "/availability"].includes(req.path)) ||
+            ["/doctors-list", "/availability", "/message-visits"].includes(
+              req.path,
+            )) ||
           (req.method === "POST" && req.path === "/book"));
       const profileAccess =
         req.baseUrl === API_PREFIX + "/patient" &&
         req.path === "/mobile-profile" &&
         ["GET", "PUT"].includes(req.method);
+      const invoiceCheckout =
+        req.baseUrl === API_PREFIX + "/payment" &&
+        ((req.method === "GET" && req.path === "/mobile-invoice") ||
+          (req.method === "POST" &&
+            ["/mobile-invoice/order", "/mobile-invoice/verify"].includes(
+              req.path,
+            )));
       if (
+        !invoiceCheckout &&
         !bookingAccess &&
         !profileAccess &&
         !visitRead &&

@@ -48,3 +48,9 @@ The phone needs a trusted HTTPS address for the **web** portal and another for t
 - **Visit details** opens the web appointments page for a confirmed video visit. Sign in there separately and select **Join call**.
 
 After a browser action, reopen or refresh the mobile screen. Run checkout and a two-person video call on physical devices before marking those journeys verified.
+
+## Test native invoice checkout
+
+Use a Phase Two APK and a development Express instance with `MOBILE_CHECKOUT=sandbox`, a Razorpay test key ID, and its matching server-side secret. Keep the secret in the server environment. The mobile endpoint is disabled by default and unavailable in production. It accepts only invoices of the verified, onboarded patient using that session.
+
+Open **Records → Bills**, choose an unpaid invoice, then select **Pay invoice in test mode**. Complete checkout with Razorpay test payment details and confirm that the balance changes after Express verifies the capture. Repeat after cancelling checkout and after closing the app before verification. Reopen the same invoice to let Express reconcile a captured payment before presenting checkout again. Use synthetic accounts and invoices for this test.

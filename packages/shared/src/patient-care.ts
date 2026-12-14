@@ -59,3 +59,51 @@ export const pushInput = z
       .nullable(),
   })
   .strict();
+
+export const checkoutAvailability = z
+  .object({ success: z.literal(true), available: z.boolean() })
+  .strict();
+export const checkoutCallback = z.object({
+  razorpay_order_id: z.string().regex(/^order_[A-Za-z0-9]+$/),
+  razorpay_payment_id: z.string().regex(/^pay_[A-Za-z0-9]+$/),
+  razorpay_signature: z.string().regex(/^[a-f0-9]{64}$/),
+});
+export const sandboxOrder = z
+  .object({
+    success: z.literal(true),
+    paymentApplied: z.boolean().optional(),
+    keyId: z
+      .string()
+      .regex(/^rzp_test_[A-Za-z0-9]+$/)
+      .optional(),
+    order: z
+      .object({
+        id: checkoutCallback.shape.razorpay_order_id,
+        currency: z.literal("INR"),
+        amount: z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+        status: z.enum(["created", "attempted"]),
+      })
+      .optional(),
+  })
+  .refine(
+    (value) =>
+      Boolean(value.order && value.keyId) || value.paymentApplied === true,
+  );
+
+export const messageVisits = z
+  .object({
+    success: z.literal(true),
+    visits: z
+      .array(
+        z
+          .object({
+            id: visitId,
+            doctor: z.string().min(1).max(180),
+            date: z.string().date(),
+            department: z.string().min(1).max(180),
+          })
+          .strict(),
+      )
+      .max(20),
+  })
+  .strict();

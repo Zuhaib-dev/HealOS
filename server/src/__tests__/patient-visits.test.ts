@@ -245,6 +245,13 @@ it("encrypts messages, scopes participants, deduplicates and honors opt-out", as
     stranger = await staff(UserRole.DOCTOR);
   const row = await Appointment.create(booking(a.id, { doctor: doctor.id }));
   const path = api + row.id + "/thread";
+  expect(
+    (await read(a.token, api + "message-visits").expect(200)).body.visits[0],
+  ).toMatchObject({ id: row.id });
+  expect(
+    (await read(other.token, api + "message-visits").expect(200)).body.visits,
+  ).toEqual([]);
+  await read(doctor.token, api + "message-visits").expect(403);
   await read(other.token, path).expect(404);
   await read(stranger.token, path).expect(404);
   const { key } = (await read(a.token, path).expect(200)).body;

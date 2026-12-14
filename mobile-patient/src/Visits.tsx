@@ -1,3 +1,4 @@
+import { MessageVisits } from "./MessageVisits";
 import { VisitTools } from "./VisitTools";
 import { feedback } from "./feedback";
 import { color, patientLayout, layout } from "./theme";
@@ -61,6 +62,7 @@ const shortcuts = [
   ["reports", "Reports"],
   ["bills", "Bills"],
   ["profile", "My profile"],
+  ["messages", "Messages"],
 ] as const;
 type Shortcut = (typeof shortcuts)[number][0];
 type ScreenProps = Props & {
@@ -78,7 +80,7 @@ export function Visits({
   const { width, fontScale } = useWindowDimensions();
   const { compactTabs } = patientLayout(width, fontScale);
   const bookingBack = useRef<(() => boolean) | null>(null);
-  const [tool, setTool] = useState<"booking" | "profile">();
+  const [tool, setTool] = useState<"booking" | "profile" | "messages">();
   const expire = useCallback(
     () => exit(false, "Session expired. Please sign in again."),
     [exit],
@@ -149,6 +151,16 @@ export function Visits({
             open(value);
           }}
         />
+      ) : tool === "messages" ? (
+        <MessageVisits
+          session={session}
+          expire={expire}
+          open={(value) => {
+            setTool(undefined);
+            setTab("upcoming");
+            open(value);
+          }}
+        />
       ) : tool === "profile" ? (
         <Profile session={session} expire={expire} />
       ) : tab === "records" ? (
@@ -166,6 +178,7 @@ export function Visits({
             go={(destination) => {
               void feedback("select");
               if (destination === "profile") setTool("profile");
+              else if (destination === "messages") setTool("messages");
               else if (destination === "book") setTool("booking");
               else {
                 setKind(destination);

@@ -84,6 +84,7 @@ const envSchema = z
     ADMIN_EMAIL: z.string().optional(),
 
     // Razorpay
+    MOBILE_CHECKOUT: z.enum(["off", "sandbox"]).default("off"),
     RAZORPAY_KEY_ID: z.string().optional(),
     RAZORPAY_KEY_SECRET: z.string().optional(),
 

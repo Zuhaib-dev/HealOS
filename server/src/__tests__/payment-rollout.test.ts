@@ -1,7 +1,9 @@
 import { createHmac } from "node:crypto";
 import request from "supertest";
+import { Types } from "mongoose";
 import app from "../app";
-import { Invoice, User, UserRole } from "../models";
+import { startSession } from "../services/mobile-session.service";
+import { Invoice, PatientProfile, User, UserRole } from "../models";
 import { generateToken } from "../services/auth.service";
 import { envConfig } from "../config/env";
 
@@ -110,4 +112,61 @@ it("rejects an unconfirmed capture and routes refunded payments to review", asyn
   await verify().expect(409);
   await create().expect(409);
   expect((await read())?.paidAmount).toBe(0);
+});
+
+it("limits native checkout to owned invoices, verified profiles and sandbox credentials", async () => {
+  const { read } = await fixture();
+  const invoice = (await read())!;
+  const user = (await User.findById(invoice.patient))!;
+  await PatientProfile.create({ user: user.id, isComplete: true });
+  const session = (await startSession(user))!;
+  const post = (path: string, data: object) =>
+    request(app)
+      .post("/api/v1/payment/mobile-invoice/" + path)
+      .auth(session.token, { type: "bearer" })
+      .send(data);
+  const info = () =>
+    request(app)
+      .get("/api/v1/payment/mobile-invoice")
+      .auth(session.token, { type: "bearer" });
+  const key = envConfig.RAZORPAY_KEY_ID;
+  const gate = envConfig.MOBILE_CHECKOUT;
+  try {
+    await post("order", { invoiceId: String(invoice._id) }).expect(403);
+    envConfig.MOBILE_CHECKOUT = "sandbox";
+    expect((await info().expect(200)).body.available).toBe(false);
+    envConfig.RAZORPAY_KEY_ID = "rzp_test_synthetic";
+    expect((await info().expect(200)).body.available).toBe(true);
+    await post("order", { invoiceId: String(invoice._id), amount: 1 }).expect(
+      400,
+    );
+    await post("order", { appointmentId: String(invoice._id) }).expect(400);
+    const other = await Invoice.create({
+      patient: new Types.ObjectId(),
+      issuedBy: user.id,
+      totalAmount: 20,
+      items: [{ description: "Synthetic", amount: 20 }],
+    });
+    await post("order", { invoiceId: other.id }).expect(404);
+    const data = {
+      invoiceId: String(invoice._id),
+      razorpay_order_id: order.id,
+      razorpay_payment_id: payment.id,
+      razorpay_signature: createHmac("sha256", "synthetic-test-key")
+        .update(order.id + "|" + payment.id)
+        .digest("hex"),
+    };
+    await post("verify", {
+      ...data,
+      razorpay_signature: "0".repeat(64),
+    }).expect(400);
+    await post("verify", data).expect(200);
+    await post("verify", data).expect(200);
+    expect((await read())?.paymentHistory).toHaveLength(1);
+    await PatientProfile.updateOne({ user: user.id }, { isComplete: false });
+    await post("order", { invoiceId: String(invoice._id) }).expect(403);
+  } finally {
+    envConfig.MOBILE_CHECKOUT = gate;
+    envConfig.RAZORPAY_KEY_ID = key;
+  }
 });

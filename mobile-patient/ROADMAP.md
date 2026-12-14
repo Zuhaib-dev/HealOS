@@ -8,7 +8,7 @@ This review follows the checked-in web client, Express handlers, models and test
 
 ## Implementation status
 
-Phases 0 through 3 have an Expo preview and automated checks. Booking, profile editing and the full visit journey still need native device acceptance testing. The [setup guide](./README.md) describes the current API, account flows and phone connection. Device checks for lock, process death, reinstall and account switching and a test of mail delivery are still required before a patient pilot. The architecture findings below record the original baseline for planning.
+Phases 0 through 6 have an Expo preview and automated checks. Booking, profile editing and the full visit journey still need native device acceptance testing. The [setup guide](./README.md) describes the current API, account flows and phone connection. Device checks for lock, process death, reinstall and account switching and a test of mail delivery are still required before a patient pilot. The architecture findings below record the original baseline for planning.
 
 ## How the mobile app fits
 
@@ -91,6 +91,12 @@ Each step includes the work needed on both sides of the API. Keep changes additi
 - Stage internal Android builds, a small opt-in pilot and a phased rollout. Exercise the same flows on iOS before widening access. Keep a server-side feature switch, backward-compatible API window and rollback playbook for installed builds. Confirm signing ownership, store identifiers and a supported OS/device matrix before distribution.
 
 **Implementation update.** See the [pilot and rollback playbook](./ROLLOUT.md). The server gates native sessions and authorizes web socket recipients. The app supports on-demand general notices. Native payments, chat and push remain disabled pending provider, recipient and device validation. The internal profile and dual-platform exports are preparation for a pilot. Distribution and device sign-off remain outstanding.
+
+### 6 · Patient interface and feedback
+
+Home prioritizes the next visit, clinic time and arrival instructions. Quick actions open booking, reports, bills and the profile. The booking screen retains the doctor search when returning from date selection. Records use text and icons for each category. See the [patient design guide](./design.md).
+
+**Device checks.** On Android and iOS, verify selection feedback when changing tabs, doctors, dates or record categories. Confirm success feedback only after a booking or profile save succeeds. Repeat with system haptics off. Check large text, keyboard navigation, screen readers, repeated Back during booking and background privacy. Use synthetic data only.
 
 ## Cross-cutting acceptance criteria
 

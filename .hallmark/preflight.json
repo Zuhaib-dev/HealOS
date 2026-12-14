@@ -1,0 +1,12 @@
+{
+  "scope": "mobile-patient",
+  "framework": "React Native with Expo",
+  "typeface": "System",
+  "palette": "HealOS evergreen, mint and gold",
+  "sources": [
+    "mobile-patient/src/App.tsx",
+    "mobile-patient/src/Artwork.tsx",
+    "mobile-patient/src/Visits.tsx"
+  ],
+  "motion": "Native press and haptic feedback"
+}

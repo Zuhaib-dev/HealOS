@@ -1,6 +1,10 @@
+import { Icon } from "./Artwork";
+import { feedback } from "./feedback";
+import { color, patientLayout, layout } from "./theme";
 import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
+  useWindowDimensions,
   FlatList,
   Image,
   Pressable,
@@ -103,6 +107,8 @@ function Reader({
     return () => controller.abort();
   }, [session, expire, id, kind, cursor, attempt]);
 
+  const { width, fontScale } = useWindowDimensions();
+  const { stackFilters } = patientLayout(width, fontScale);
   const header = (
     <View style={s.stack}>
       <Text style={s.heading} accessibilityRole="header">
@@ -113,11 +119,21 @@ function Reader({
           {libraryKind.options.map((k) => (
             <Pressable
               key={k}
-              onPress={() => setKind(k)}
+              onPress={() => {
+                if (k !== kind) {
+                  void feedback("select");
+                  setKind(k);
+                }
+              }}
               accessibilityRole="button"
               accessibilityState={{ selected: k === kind }}
-              style={[s.chip, k === kind && s.selected]}
+              style={[s.chip, stackFilters && s.full, k === kind && s.selected]}
             >
+              <Icon
+                name={k}
+                size={19}
+                tint={k === kind ? color.surface : color.accent}
+              />
               <Text style={[s.label, k === kind && s.white]}>{labels[k]}</Text>
             </Pressable>
           ))}
@@ -143,7 +159,7 @@ function Reader({
         ) : (
           <ActivityIndicator
             accessibilityLabel="Loading records"
-            color="#12553F"
+            color={color.accent}
           />
         )}
       </ScrollView>
@@ -180,7 +196,7 @@ function Reader({
             <Text style={s.title}>{item.title}</Text>
             <Text style={s.note}>{clinicDate(item.date)}</Text>
           </View>
-          <Text style={s.heading}>›</Text>
+          <Icon name="arrow" size={18} />
         </Pressable>
       )}
       ListFooterComponent={
@@ -347,30 +363,41 @@ const s = StyleSheet.create({
   stack: { gap: 14 },
   grow: { flex: 1, gap: 5 },
   wrap: { flexDirection: "row", gap: 8, flexWrap: "wrap" },
-  heading: { fontSize: 29, fontWeight: "700", color: "#133D30" },
-  title: { fontSize: 19, fontWeight: "700", color: "#133D30" },
-  label: { fontSize: 15, fontWeight: "600", color: "#12553F" },
-  note: { fontSize: 15, lineHeight: 22, color: "#52695F" },
-  body: { fontSize: 17, lineHeight: 25, color: "#193A31" },
-  chip: {
-    minHeight: 46,
-    justifyContent: "center",
-    backgroundColor: "#E1EFDF",
-    borderRadius: 24,
-    paddingHorizontal: 15,
+  heading: { fontSize: 30, fontWeight: "700", color: color.ink },
+  title: { fontSize: 19, fontWeight: "700", color: color.ink },
+  label: {
+    fontSize: 15,
+    flexShrink: 1,
+    fontWeight: "600",
+    color: color.accent,
   },
-  selected: { backgroundColor: "#12553F" },
-  white: { color: "white" },
+  note: { fontSize: 15, lineHeight: 22, color: color.muted },
+  body: { fontSize: 17, lineHeight: 25, color: color.ink },
+  chip: {
+    minHeight: layout.target,
+    width: "48%",
+    flexGrow: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
+    justifyContent: "center",
+    backgroundColor: color.mint,
+    borderRadius: 14,
+    paddingHorizontal: 4,
+  },
+  full: { width: "100%" },
+  selected: { backgroundColor: color.accent },
+  white: { color: color.surface },
   card: {
-    backgroundColor: "white",
+    backgroundColor: color.surface,
     borderWidth: 1,
-    borderColor: "#DAE5DC",
+    borderColor: color.line,
     borderRadius: 18,
     padding: 18,
     gap: 14,
   },
   row: { flexDirection: "row", alignItems: "center" },
   pressed: { opacity: 0.7 },
-  rule: { height: 1, backgroundColor: "#DAE5DC" },
+  rule: { height: 1, backgroundColor: color.line },
   image: { width: "100%", height: 420 },
 });

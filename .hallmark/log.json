@@ -1,5 +1,12 @@
 [
   {
+    "date": "2026-12-14",
+    "theme": "HealOS evergreen",
+    "macrostructure": "Workbench",
+    "enrichment": "none",
+    "brief": "Patient mobile appointments, booking, profile and records"
+  },
+  {
     "date": "2026-11-07",
     "macrostructure": "Catalogue",
     "theme": "Emerald Prestige",

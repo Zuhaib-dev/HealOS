@@ -1,3 +1,4 @@
+import { color } from "./theme";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -33,7 +34,7 @@ const origin = apiOrigin(process.env.EXPO_PUBLIC_API_ORIGIN, __DEV__);
 const idleLimit = 5 * 60_000;
 
 const screens = {
-  login: ["Welcome to HealOS", "Sign in to your patient account.", "Sign in"],
+  login: ["Welcome back", "Sign in to manage your care.", "Sign in"],
   register: [
     "Create an account",
     "We’ll send a verification code to your email.",
@@ -432,10 +433,12 @@ function PatientApp() {
             <Text style={styles.label}>PATIENT</Text>
           </View>
           {starting ? (
-            <ActivityIndicator color="#12553F" />
+            <ActivityIndicator color={color.accent} />
           ) : (
             <View style={styles.body}>
-              {(screen === "locked" || screen === "help") && (
+              {(screen === "locked" ||
+                screen === "help" ||
+                screen === "login") && (
                 <View style={styles.illustration}>
                   <Hospital />
                 </View>
@@ -527,15 +530,15 @@ function PatientApp() {
                 {(screen === "login" || screen === "verify") && (
                   <View style={styles.row}>
                     <Text style={[styles.small, styles.flex]}>
-                      Remember me on this device{"\n"}Use device unlock to
-                      return.
+                      <Text style={styles.bold}>Remember me</Text>
+                      {"\n"}Use device unlock next time.
                     </Text>
                     <Switch
                       accessibilityLabel="Remember me with device unlock"
                       value={remember}
                       onValueChange={setRemember}
                       disabled={busy}
-                      trackColor={{ true: "#12553F" }}
+                      trackColor={{ true: color.accent }}
                     />
                   </View>
                 )}
@@ -573,13 +576,13 @@ function PatientApp() {
                     <Action
                       secondary
                       disabled={busy}
-                      label="Create account"
+                      label="Register"
                       onPress={() => go("register")}
                     />
                     <Action
                       secondary
                       disabled={busy}
-                      label="Forgot password?"
+                      label="Reset password"
                       onPress={() => go("forgot")}
                     />
                   </View>
@@ -628,10 +631,10 @@ export function App() {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  screen: { flex: 1, backgroundColor: "#F9F8EF" },
+  screen: { flex: 1, backgroundColor: color.paper },
   cover: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: "#F9F8EF",
+    backgroundColor: color.paper,
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
@@ -641,7 +644,7 @@ const styles = StyleSheet.create({
     width: "100%",
     maxWidth: 510,
     alignSelf: "center",
-    paddingHorizontal: 24,
+    paddingHorizontal: 20,
     paddingVertical: 18,
   },
   header: {
@@ -653,24 +656,24 @@ const styles = StyleSheet.create({
   brand: {
     fontSize: 24,
     fontWeight: "700",
-    color: "#103F33",
+    color: color.deep,
     marginRight: "auto",
   },
   label: {
     fontSize: 12,
     fontWeight: "700",
-    color: "#6F5722",
+    color: color.accent,
     letterSpacing: 1.8,
   },
-  body: { flexGrow: 1, justifyContent: "center", paddingVertical: 24, gap: 12 },
-  illustration: { width: "100%", aspectRatio: 320 / 166, marginBottom: 16 },
+  body: { flexGrow: 1, justifyContent: "center", paddingVertical: 16, gap: 8 },
+  illustration: { width: "100%", height: 110, marginBottom: 4 },
   heading: {
     fontSize: 32,
     fontWeight: "700",
     letterSpacing: -1,
-    color: "#103F33",
+    color: color.deep,
   },
-  description: { fontSize: 17, lineHeight: 25, color: "#415E53" },
+  description: { fontSize: 17, lineHeight: 25, color: color.muted },
   fields: { gap: 16, marginVertical: 8 },
   row: {
     flexDirection: "row",
@@ -679,7 +682,13 @@ const styles = StyleSheet.create({
     flexWrap: "wrap",
     gap: 6,
   },
-  small: { fontSize: 14, lineHeight: 21, color: "#415E53" },
-  error: { fontSize: 15, lineHeight: 22, color: "#952E23", marginBottom: 4 },
-  notice: { fontSize: 15, lineHeight: 22, color: "#12553F", marginBottom: 4 },
+  bold: { fontWeight: "600", fontSize: 16, color: color.ink },
+  small: { fontSize: 14, lineHeight: 21, color: color.muted },
+  error: { fontSize: 15, lineHeight: 22, color: color.danger, marginBottom: 4 },
+  notice: {
+    fontSize: 15,
+    lineHeight: 22,
+    color: color.accent,
+    marginBottom: 4,
+  },
 });

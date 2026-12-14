@@ -1,7 +1,10 @@
+import { feedback } from "./feedback";
+import { color, patientLayout, layout } from "./theme";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   BackHandler,
+  useWindowDimensions,
   FlatList,
   Pressable,
   StyleSheet,
@@ -15,7 +18,7 @@ import type {
   VisitDetail,
   VisitView,
 } from "@healos/shared";
-import { HealOSMark, Hospital } from "./Artwork";
+import { HealOSMark, Hospital, Icon } from "./Artwork";
 import { BookVisit, Profile } from "./Care";
 import { Library } from "./Library";
 import { Action } from "./Form";
@@ -52,7 +55,15 @@ type Props = {
   session: PatientSession;
   exit: (lock?: boolean, info?: string) => void;
 };
+const shortcuts = [
+  ["book", "Book a visit"],
+  ["reports", "Reports"],
+  ["bills", "Bills"],
+  ["profile", "My profile"],
+] as const;
+type Shortcut = (typeof shortcuts)[number][0];
 type ScreenProps = Props & {
+  go: (destination: Shortcut) => void;
   tab: Tab;
   id?: string;
   open: (id: string) => void;
@@ -63,6 +74,9 @@ export function Visits({
   exit,
   covered,
 }: Props & { covered: boolean }) {
+  const { width, fontScale } = useWindowDimensions();
+  const { compactTabs } = patientLayout(width, fontScale);
+  const bookingBack = useRef<(() => boolean) | null>(null);
   const [tool, setTool] = useState<"booking" | "profile">();
   const expire = useCallback(
     () => exit(false, "Session expired. Please sign in again."),
@@ -75,6 +89,7 @@ export function Visits({
     const subscription = BackHandler.addEventListener(
       "hardwareBackPress",
       () => {
+        if (bookingBack.current?.()) return true;
         if (tool) {
           setTool(undefined);
           return true;
@@ -103,14 +118,18 @@ export function Visits({
     <View style={s.frame}>
       <View style={s.header}>
         {id || tool ? (
-          <Action
-            secondary
-            label="‹  Back"
+          <Pressable
+            accessibilityRole="button"
             onPress={() => {
+              if (bookingBack.current?.()) return;
               open(undefined);
               setTool(undefined);
             }}
-          />
+            style={({ pressed }) => [s.back, pressed && s.pressed]}
+          >
+            <Icon name="back" size={20} />
+            <Text style={s.link}>Back</Text>
+          </Pressable>
         ) : (
           <View style={s.brandRow}>
             <HealOSMark />
@@ -121,6 +140,7 @@ export function Visits({
       </View>
       {tool === "booking" ? (
         <BookVisit
+          backRef={bookingBack}
           session={session}
           expire={expire}
           open={(value) => {
@@ -141,17 +161,16 @@ export function Visits({
         />
       ) : (
         <>
-          {!id && tab === "home" && (
-            <View style={s.header}>
-              <Action label="Book a visit" onPress={() => setTool("booking")} />
-              <Action
-                secondary
-                label="My profile"
-                onPress={() => setTool("profile")}
-              />
-            </View>
-          )}
           <VisitContent
+            go={(destination) => {
+              void feedback("select");
+              if (destination === "profile") setTool("profile");
+              else if (destination === "book") setTool("booking");
+              else {
+                setKind(destination);
+                setTab("records");
+              }
+            }}
             key={id ?? tab}
             tab={tab}
             id={id}
@@ -162,7 +181,10 @@ export function Visits({
         </>
       )}
       {!id && !tool && (
-        <View style={s.tabs} accessibilityRole="tablist">
+        <View
+          style={[s.tabs, compactTabs && s.wrapTabs]}
+          accessibilityRole="tablist"
+        >
           {tabs.map((item) => {
             const selected = tab === item.id;
             return (
@@ -171,9 +193,15 @@ export function Visits({
                 accessibilityRole="tab"
                 accessibilityState={{ selected }}
                 accessibilityLabel={item.label}
-                onPress={() => setTab(item.id)}
+                onPress={() => {
+                  if (!selected) {
+                    void feedback("select");
+                    setTab(item.id);
+                  }
+                }}
                 style={({ pressed }) => [
                   s.tab,
+                  compactTabs && s.wideTab,
                   selected && s.active,
                   pressed && s.pressed,
                 ]}
@@ -186,7 +214,7 @@ export function Visits({
                 >
                   <Path
                     d={item.path}
-                    stroke={selected ? "#12553F" : "#52695F"}
+                    stroke={selected ? color.accent : color.muted}
                     strokeWidth={1.9}
                     strokeLinecap="round"
                     strokeLinejoin="round"
@@ -225,7 +253,7 @@ function errorMessage(error: unknown) {
 
 // Remount on navigation or foreground return. Neither the rows nor the
 // cursor survive sign-out, backgrounding or an account change.
-function VisitContent({ tab, id, open, session, exit }: ScreenProps) {
+function VisitContent({ go, tab, id, open, session, exit }: ScreenProps) {
   const [state, setState] = useState<State>(empty);
   const active = useRef<AbortController | null>(null);
   const load = useCallback(
@@ -304,15 +332,29 @@ function VisitContent({ tab, id, open, session, exit }: ScreenProps) {
       onRefresh={() => void load("refresh")}
       ListHeaderComponent={
         <View style={s.heading}>
-          {home && (
-            <View style={s.art}>
-              <Hospital />
+          <View style={s.clinician}>
+            <View style={[s.flex, s.titleBlock]}>
+              <Text accessibilityRole="header" style={s.title}>
+                {title}
+              </Text>
+              <View style={s.inline}>
+                <Icon name="clock" size={16} tint={color.muted} />
+                <Text style={s.caption}>Clinic time · India (IST)</Text>
+              </View>
             </View>
-          )}
-          <Text accessibilityRole="header" style={s.title}>
-            {title}
-          </Text>
-          <Text style={s.caption}>Clinic time · India (IST)</Text>
+            {home && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Refresh next visit"
+                accessibilityState={{ disabled: !!loading, busy: !!loading }}
+                disabled={!!loading}
+                onPress={() => void load("refresh")}
+                style={({ pressed }) => [s.refresh, pressed && s.pressed]}
+              >
+                <Icon name="refresh" />
+              </Pressable>
+            )}
+          </View>
         </View>
       }
       renderItem={({ item }) =>
@@ -331,11 +373,16 @@ function VisitContent({ tab, id, open, session, exit }: ScreenProps) {
           <ActivityIndicator
             style={s.spinner}
             accessibilityLabel="Loading appointments"
-            color="#12553F"
+            color={color.accent}
             size="large"
           />
         ) : error ? undefined : (
           <View style={s.card}>
+            {home && (
+              <View style={s.art}>
+                <Hospital />
+              </View>
+            )}
             <Text style={s.name}>
               {tab === "history"
                 ? "No visit history yet"
@@ -351,6 +398,7 @@ function VisitContent({ tab, id, open, session, exit }: ScreenProps) {
       }
       ListFooterComponent={
         <View style={s.footer}>
+          {home && <QuickActions go={go} />}
           {error ? (
             <>
               <Text
@@ -373,7 +421,7 @@ function VisitContent({ tab, id, open, session, exit }: ScreenProps) {
               disabled={Boolean(loading)}
               onPress={() => void load("more", cursor)}
             />
-          ) : !loading ? (
+          ) : !loading && !home ? (
             <Action
               secondary
               label="Refresh"
@@ -387,6 +435,52 @@ function VisitContent({ tab, id, open, session, exit }: ScreenProps) {
   );
 }
 
+function QuickActions({ go }: Pick<ScreenProps, "go">) {
+  const { width, fontScale } = useWindowDimensions();
+  const { stackActions } = patientLayout(width, fontScale);
+  return (
+    <View style={s.actions}>
+      <Text style={s.section} accessibilityRole="header">
+        Quick actions
+      </Text>
+      <View style={s.shortcuts}>
+        {shortcuts.map(([key, label]) => (
+          <Pressable
+            key={key}
+            accessibilityRole="button"
+            onPress={() => go(key)}
+            style={({ pressed }) => [
+              s.shortcut,
+              stackActions && s.half,
+              pressed && s.pressed,
+            ]}
+          >
+            <View
+              style={[
+                s.iconTile,
+                key === "book" && s.bookTile,
+                key === "bills" && s.billTile,
+              ]}
+            >
+              <Icon
+                name={key}
+                size={25}
+                tint={
+                  key === "book"
+                    ? color.surface
+                    : key === "bills"
+                      ? color.bronze
+                      : color.accent
+                }
+              />
+            </View>
+            <Text style={s.shortLabel}>{label}</Text>
+          </Pressable>
+        ))}
+      </View>
+    </View>
+  );
+}
 function Notices({ session, exit }: Props) {
   const [enabled, setEnabled] = useState(false);
   const [selected, select] = useState<string>();
@@ -423,12 +517,14 @@ function Notices({ session, exit }: Props) {
     setRows(undefined);
   };
   return (
-    <View style={s.card}>
-      <Text style={s.name}>Hospital notices</Text>
+    <View style={s.notice}>
+      <View style={s.inline}>
+        <Icon name="bell" />
+        <Text style={s.name}>Hospital notices</Text>
+      </View>
       {!enabled ? (
         <Text style={s.copy}>
-          Check the latest general announcements here. No phone notifications
-          will be sent.
+          View general announcements from your hospital.
         </Text>
       ) : failed ? (
         <Text accessibilityRole="alert" style={s.error}>
@@ -500,6 +596,26 @@ function VisitCard({
         pressed && s.pressed,
       ]}
     >
+      {featured && (
+        <View pointerEvents="none" style={s.curves}>
+          <Svg
+            width={180}
+            height={164}
+            viewBox="0 0 180 164"
+            fill="none"
+            accessible={false}
+          >
+            {Array.from({ length: 8 }, (_, i) => (
+              <Path
+                key={i}
+                d={`M${i * 11} -5 Q${32 + i * 10} 80 185 ${88 + i * 10}`}
+                stroke={color.onDarkRule}
+                opacity={0.45}
+              />
+            ))}
+          </Svg>
+        </View>
+      )}
       <View style={s.line}>
         <Text style={[s.category, featured && s.gold]}>
           {visitType[visit.type]}
@@ -511,16 +627,25 @@ function VisitCard({
       </Text>
       <Text style={[s.time, featured && s.white]}>{slot(visit)}</Text>
       <View style={[s.divider, featured && s.darkLine]} />
-      <Text style={[s.name, featured && s.white]}>{doctor(visit)}</Text>
-      <Text style={[s.copy, featured && s.light]}>{visit.department}</Text>
+      <View style={s.clinician}>
+        <View style={s.avatar}>
+          <Icon name="profile" size={23} />
+        </View>
+        <View style={s.flex}>
+          <Text style={[s.name, featured && s.white]}>{doctor(visit)}</Text>
+          <Text style={[s.copy, featured && s.light]}>{visit.department}</Text>
+        </View>
+      </View>
       {featured && visit.arrivalTime && visit.type === "IN_PERSON" && (
         <Text style={s.arrive}>Arrive by {clinicTime(visit.arrivalTime)}</Text>
       )}
       <View style={s.line}>
         <Text style={[s.link, featured && s.gold]}>View details</Text>
-        <Text style={[s.arrow, featured && s.gold]} accessible={false}>
-          ›
-        </Text>
+        <Icon
+          name="arrow"
+          size={18}
+          tint={featured ? color.gold : color.accent}
+        />
       </View>
     </Pressable>
   );
@@ -566,7 +691,83 @@ function Detail({ visit }: { visit: VisitDetail }) {
 
 const s = StyleSheet.create({
   flex: { flex: 1 },
-  frame: { flex: 1, width: "100%", maxWidth: 620, alignSelf: "center" },
+  back: {
+    minHeight: layout.target,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  titleBlock: { gap: 5 },
+  refresh: {
+    width: layout.target,
+    height: layout.target,
+    borderRadius: 24,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: color.mint,
+  },
+  inline: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    flexWrap: "wrap",
+  },
+  curves: { position: "absolute", top: 0, right: 0 },
+  clinician: { flexDirection: "row", alignItems: "center", gap: 12 },
+  avatar: {
+    height: 44,
+    width: 44,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 22,
+    backgroundColor: color.pale,
+  },
+  actions: { gap: 16, marginTop: 8, marginBottom: 16 },
+  section: {
+    fontSize: 21,
+    letterSpacing: -0.5,
+    fontWeight: "700",
+    color: color.ink,
+  },
+  shortcuts: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    flexWrap: "wrap",
+    rowGap: 16,
+  },
+  shortcut: { alignItems: "center", gap: 9, width: "25%" },
+  half: { width: "50%" },
+  iconTile: {
+    height: 54,
+    width: 54,
+    borderRadius: 18,
+    backgroundColor: color.mint,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  bookTile: { backgroundColor: color.accent },
+  billTile: { backgroundColor: color.amber },
+  shortLabel: {
+    fontSize: 14,
+    fontWeight: "600",
+    color: color.ink,
+    textAlign: "center",
+  },
+  notice: {
+    borderTopWidth: 1,
+    borderColor: color.line,
+    gap: 8,
+    paddingTop: 20,
+  },
+  wrapTabs: { flexWrap: "wrap" },
+  wideTab: { flexBasis: "46%", flexGrow: 1, flexDirection: "row", gap: 8 },
+  frame: {
+    backgroundColor: color.paper,
+    flex: 1,
+    width: "100%",
+    maxWidth: 620,
+    alignSelf: "center",
+  },
   header: {
     flexDirection: "row",
     alignItems: "center",
@@ -577,10 +778,10 @@ const s = StyleSheet.create({
     flexWrap: "wrap",
   },
   brandRow: { flexDirection: "row", alignItems: "center", gap: 6 },
-  brand: { fontWeight: "700", fontSize: 24, color: "#103F33" },
+  brand: { fontWeight: "700", fontSize: 24, color: color.deep },
   cover: { flex: 1, justifyContent: "center", alignItems: "center", gap: 8 },
-  page: { flexGrow: 1, paddingHorizontal: 20, paddingBottom: 16 },
-  heading: { gap: 5, paddingTop: 18, paddingBottom: 20 },
+  page: { flexGrow: 1, paddingHorizontal: layout.gutter, paddingBottom: 16 },
+  heading: { gap: 5, paddingTop: 14, paddingBottom: 16 },
   art: {
     width: "88%",
     aspectRatio: 320 / 166,
@@ -591,19 +792,24 @@ const s = StyleSheet.create({
     fontSize: 31,
     fontWeight: "700",
     letterSpacing: -0.8,
-    color: "#103F33",
+    color: color.deep,
   },
-  caption: { fontSize: 15, lineHeight: 22, color: "#476256" },
+  caption: { fontSize: 15, lineHeight: 22, color: color.muted },
   card: {
-    borderColor: "#D8DFD4",
+    borderColor: color.line,
     borderWidth: 1,
     borderRadius: 22,
     padding: 20,
     gap: 6,
-    backgroundColor: "#FFFEF9",
+    backgroundColor: color.surface,
     marginBottom: 14,
   },
-  hero: { backgroundColor: "#103F33", borderColor: "#103F33", padding: 22 },
+  hero: {
+    backgroundColor: color.deep,
+    borderColor: color.deep,
+    padding: 20,
+    overflow: "hidden",
+  },
   line: {
     flexDirection: "row",
     flexWrap: "wrap",
@@ -616,61 +822,61 @@ const s = StyleSheet.create({
     alignSelf: "flex-start",
     paddingHorizontal: 11,
     paddingVertical: 5,
-    backgroundColor: "#DCECDD",
+    backgroundColor: color.mint,
   },
-  badge: { fontSize: 13, fontWeight: "700", color: "#17533B" },
-  warm: { backgroundColor: "#F9EAC3" },
-  brown: { color: "#69490D" },
-  category: { fontSize: 14, fontWeight: "600", color: "#456357" },
-  date: { color: "#103F33", fontWeight: "700", fontSize: 21, marginTop: 8 },
-  heroDate: { color: "#FFFEF9", fontSize: 25 },
-  time: { fontSize: 18, fontWeight: "500", color: "#175945" },
-  white: { color: "#FFFEF9" },
-  light: { color: "#DAEBDC" },
-  gold: { color: "#F5D998" },
-  divider: { height: 1, backgroundColor: "#DFE5DA", marginVertical: 8 },
-  darkLine: { backgroundColor: "#417261" },
-  name: { fontSize: 19, color: "#133C30", fontWeight: "700" },
-  copy: { color: "#476256", fontSize: 16, lineHeight: 23 },
-  arrive: { color: "#FFFEF9", fontSize: 16, marginTop: 6 },
-  link: { fontSize: 16, color: "#12553F", fontWeight: "700", marginTop: 5 },
-  arrow: { fontSize: 28, color: "#12553F" },
+  badge: { fontSize: 13, fontWeight: "700", color: color.accent },
+  warm: { backgroundColor: color.amber },
+  brown: { color: color.bronze },
+  category: { fontSize: 14, fontWeight: "600", color: color.muted },
+  date: { color: color.deep, fontWeight: "700", fontSize: 21, marginTop: 8 },
+  heroDate: { color: color.surface, fontSize: 26, letterSpacing: -0.6 },
+  time: { fontSize: 18, fontWeight: "500", color: color.accent },
+  white: { color: color.surface },
+  light: { color: color.light },
+  gold: { color: color.gold },
+  divider: { height: 1, backgroundColor: color.line, marginVertical: 8 },
+  darkLine: { backgroundColor: color.onDarkRule },
+  name: { fontSize: 19, color: color.ink, fontWeight: "700" },
+  copy: { color: color.muted, fontSize: 16, lineHeight: 23 },
+  arrive: { color: color.light, fontSize: 15, marginTop: 6 },
+  link: { fontSize: 16, color: color.accent, fontWeight: "700" },
+
   item: {
-    borderTopColor: "#DFE5DA",
+    borderTopColor: color.line,
     borderTopWidth: 1,
     paddingTop: 12,
     marginTop: 8,
     gap: 3,
   },
-  value: { fontSize: 17, fontWeight: "600", color: "#143F34" },
+  value: { fontSize: 17, fontWeight: "600", color: color.ink },
   tabs: {
     flexDirection: "row",
     paddingHorizontal: 12,
     paddingVertical: 9,
-    borderTopColor: "#D9E0D3",
+    borderTopColor: color.line,
     borderTopWidth: 1,
-    backgroundColor: "#FFFEF9",
+    backgroundColor: color.surface,
     gap: 4,
   },
   tab: {
     alignItems: "center",
     justifyContent: "center",
     flex: 1,
-    minHeight: 58,
+    minHeight: 56,
     borderRadius: 16,
     paddingVertical: 7,
     gap: 4,
   },
-  active: { backgroundColor: "#E1EFDF" },
+  active: { backgroundColor: color.mint },
   tabLabel: {
     textAlign: "center",
-    color: "#52695F",
+    color: color.muted,
     fontSize: 13,
     fontWeight: "600",
   },
-  selected: { color: "#12553F" },
+  selected: { color: color.accent },
   footer: { gap: 8, paddingBottom: 12 },
-  error: { color: "#952E23", fontSize: 16, lineHeight: 24 },
+  error: { color: color.danger, fontSize: 16, lineHeight: 24 },
   pressed: { opacity: 0.72 },
   spinner: { marginVertical: 40 },
 });

@@ -1,6 +1,16 @@
-import { useEffect, useRef, useState } from "react";
+import { Icon } from "./Artwork";
+import { feedback } from "./feedback";
+import { color, layout, patientLayout } from "./theme";
+import {
+  useEffect,
+  useRef,
+  useState,
+  useImperativeHandle,
+  type Ref,
+} from "react";
 import {
   ActivityIndicator,
+  useWindowDimensions,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -23,6 +33,10 @@ type Props = { session: PatientSession; expire: () => void };
 const expired = (e: unknown) =>
   e instanceof AuthError && [401, 403, 507].includes(e.status);
 type Doctor = Directory["doctors"][number];
+const weekday = new Intl.DateTimeFormat("en-IN", {
+  weekday: "short",
+  timeZone: "UTC",
+});
 function day(start: string, offset: number) {
   const d = new Date(start + "T00:00:00Z");
   d.setUTCDate(d.getUTCDate() + offset);
@@ -31,7 +45,7 @@ function day(start: string, offset: number) {
 function Loading() {
   return (
     <ActivityIndicator
-      color="#12553F"
+      color={color.accent}
       accessibilityLabel="Loading"
       size="large"
     />
@@ -69,11 +83,13 @@ function Page({
   );
 }
 
+type BookingNavigation = { backRef: Ref<() => boolean> };
 export function BookVisit({
+  backRef,
   session,
   expire,
   open,
-}: Props & { open: (id: string) => void }) {
+}: Props & BookingNavigation & { open: (id: string) => void }) {
   const [directory, setDirectory] = useState<Directory>();
   const [query, search] = useState("");
   const [limit, show] = useState(8);
@@ -98,6 +114,7 @@ export function BookVisit({
   if (directory && selected)
     return (
       <Schedule
+        backRef={backRef}
         doctor={selected}
         today={directory.today}
         session={session}
@@ -151,12 +168,26 @@ export function BookVisit({
             <Pressable
               key={d._id}
               accessibilityRole="button"
-              onPress={() => select(d)}
-              style={({ pressed }) => [s.card, pressed && s.chosen]}
+              onPress={() => {
+                void feedback("select");
+                select(d);
+              }}
+              style={({ pressed }) => [s.card, pressed && s.pressed]}
             >
-              <Text style={s.name}>{d.name}</Text>
-              <Text style={s.copy}>{d.specialization}</Text>
-              <Text style={s.link}>₹{d.consultationFee} · Check dates ›</Text>
+              <View style={s.clinician}>
+                <View style={s.avatar}>
+                  <Icon name="profile" size={24} />
+                </View>
+                <View style={s.grow}>
+                  <Text style={s.name}>{d.name}</Text>
+                  <Text style={s.copy}>{d.specialization}</Text>
+                </View>
+                <Icon name="arrow" size={18} />
+              </View>
+              <View style={s.fee}>
+                <Text style={s.copy}>₹{d.consultationFee} at clinic</Text>
+                <Text style={s.link}>Check dates</Text>
+              </View>
             </Pressable>
           ))}
           {doctors.length > limit && (
@@ -173,18 +204,22 @@ export function BookVisit({
 }
 
 function Schedule({
+  backRef,
   doctor,
   today,
   session,
   expire,
   open,
   change,
-}: Props & {
-  doctor: Doctor;
-  today: string;
-  open: (id: string) => void;
-  change: () => void;
-}) {
+}: Props &
+  BookingNavigation & {
+    doctor: Doctor;
+    today: string;
+    open: (id: string) => void;
+    change: () => void;
+  }) {
+  const { width, fontScale } = useWindowDimensions();
+  const { daySize } = patientLayout(width, fontScale);
   const [offset, setOffset] = useState(0);
   const date = day(today, offset);
   const [offer, setOffer] = useState<Offer>();
@@ -198,6 +233,17 @@ function Schedule({
     useState<Awaited<ReturnType<PatientSession["book"]>>>();
   const submitting = useRef(false);
   const alive = useRef(true);
+  // Both Back controls return to the filtered doctor list. Avoid leaving mid-request.
+  useImperativeHandle(
+    backRef,
+    () => () => {
+      if (submitting.current) return true;
+      if (receipt || uncertain) return false;
+      change();
+      return true;
+    },
+    [change, receipt, uncertain],
+  );
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -224,6 +270,7 @@ function Schedule({
     setOffer(undefined);
     setError("");
     notify("");
+    void feedback("select");
     setOffset(i);
   }
   async function submit() {
@@ -250,6 +297,7 @@ function Schedule({
       if (alive.current) {
         setReason("");
         confirm(result);
+        void feedback("success");
       }
     } catch (e) {
       if (!alive.current) return;
@@ -297,46 +345,63 @@ function Schedule({
   const week = Math.floor(offset / 7) * 7;
   return (
     <Page title="Choose a date">
-      <Text style={s.name}>
-        {doctor.name} · {doctor.specialization}
-      </Text>
-      <Action
-        secondary
-        label="Change doctor"
-        disabled={busy || uncertain}
-        onPress={change}
-      />
+      <View style={s.clinician}>
+        <View style={s.grow}>
+          <Text style={s.name}>{doctor.name}</Text>
+          <Text style={s.copy}>{doctor.specialization}</Text>
+        </View>
+        <Action
+          secondary
+          label="Change"
+          disabled={busy || uncertain}
+          onPress={change}
+        />
+      </View>
       <View style={s.row}>
         <Action
           secondary
-          label="‹ Previous week"
+          label="Previous week"
           disabled={week === 0 || busy || uncertain}
           onPress={() => choose(week - 7)}
         />
         <Action
           secondary
-          label="Next week ›"
+          label="Next week"
           disabled={busy || uncertain}
           onPress={() => choose(week + 7)}
         />
       </View>
+      <Text style={s.name} accessibilityLiveRegion="polite">
+        {clinicDate(date)}
+      </Text>
       <View style={s.grid}>
         {Array.from({ length: 7 }, (_, i) => week + i).map((i) => (
           <Pressable
+            accessibilityLabel={clinicDate(day(today, i))}
             key={i}
             accessibilityRole="button"
-            accessibilityState={{ selected: i === offset }}
+            accessibilityState={{
+              selected: i === offset,
+              disabled: busy || uncertain,
+            }}
             disabled={busy || uncertain}
-            style={[s.day, i === offset && s.chosen]}
+            style={({ pressed }) => [
+              s.day,
+              { width: daySize },
+              i === offset && s.chosen,
+              pressed && s.pressed,
+            ]}
             onPress={() => choose(i)}
           >
-            <Text style={s.link}>
-              {clinicDate(day(today, i)).replace(/,? [0-9]{4}$/, "")}
+            <Text style={[s.weekday, i === offset && s.white]}>
+              {weekday.format(new Date(day(today, i) + "T00:00:00Z"))}
+            </Text>
+            <Text style={[s.dayNumber, i === offset && s.daySelected]}>
+              {day(today, i).slice(-2)}
             </Text>
           </Pressable>
         ))}
       </View>
-      <Text style={s.name}>{clinicDate(date)}</Text>
       {notice && (
         <Text accessibilityLiveRegion="polite" style={s.copy}>
           {notice}
@@ -447,6 +512,7 @@ export function Profile({ session, expire }: Props) {
       if (alive.current) {
         setProfile(result);
         setSaved(true);
+        void feedback("success");
       }
     } catch (e) {
       if (!alive.current) return;
@@ -473,7 +539,7 @@ export function Profile({ session, expire }: Props) {
       {profile ? (
         <>
           <Text style={s.copy}>
-            Keep your details current. An emergency contact is optional.
+            Keep your details up to date for your care team.
           </Text>
           <Field
             label="Date of birth"
@@ -483,6 +549,8 @@ export function Profile({ session, expire }: Props) {
             editable={!busy && !stale}
             onChangeText={(v) => update("dob", v)}
           />
+          <Text style={s.name}>Emergency contact</Text>
+          <Text style={s.copy}>These details are optional.</Text>
           <Field
             label="Emergency contact name"
             value={profile.emergencyContactName ?? ""}
@@ -528,19 +596,43 @@ export function Profile({ session, expire }: Props) {
 }
 
 const s = StyleSheet.create({
-  page: { padding: 20, gap: 14, paddingBottom: 42 },
-  heading: { fontSize: 30, fontWeight: "700", color: "#103F33" },
-  name: { fontSize: 19, fontWeight: "700", color: "#153E32" },
-  copy: { fontSize: 16, lineHeight: 23, color: "#415E53" },
+  grow: { flex: 1, gap: 4 },
+  avatar: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: color.mint,
+  },
+  clinician: { flexDirection: "row", alignItems: "center", gap: 12 },
+  fee: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginTop: 10,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderColor: color.line,
+  },
+  weekday: { fontSize: 14, color: color.muted },
+  dayNumber: { color: color.ink, fontSize: 19, fontWeight: "700" },
+  daySelected: { color: color.surface },
+  page: { padding: layout.gutter, gap: 14, paddingBottom: 42 },
+  heading: { fontSize: 30, fontWeight: "700", color: color.deep },
+  name: { fontSize: 19, fontWeight: "700", color: color.ink },
+  copy: { fontSize: 16, lineHeight: 23, color: color.muted },
   card: {
     padding: 18,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: "#CEDCCE",
-    backgroundColor: "#FFFEF9",
+    borderColor: color.line,
+    backgroundColor: color.surface,
     gap: 6,
   },
-  link: { fontWeight: "600", fontSize: 15, color: "#12553F" },
+  link: { fontWeight: "600", fontSize: 15, color: color.accent },
   row: {
     flexDirection: "row",
     flexWrap: "wrap",
@@ -548,21 +640,25 @@ const s = StyleSheet.create({
   },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   day: {
-    borderColor: "#9CAFA3",
+    borderColor: color.field,
     borderWidth: 1,
-    minHeight: 48,
+    minHeight: 72,
+    minWidth: layout.target,
+    alignItems: "center",
+    gap: 4,
     justifyContent: "center",
     borderRadius: 12,
-    paddingHorizontal: 10,
+    paddingHorizontal: 3,
   },
+  pressed: { opacity: 0.75 },
   chosen: {
-    backgroundColor: "#D6EADB",
-    borderColor: "#12553F",
-    borderWidth: 2,
+    backgroundColor: color.accent,
+    borderColor: color.accent,
+    borderWidth: 1,
   },
-  hero: { backgroundColor: "#103F33", borderRadius: 18, padding: 20, gap: 8 },
-  gold: { color: "#F5D998", fontWeight: "600", fontSize: 16 },
-  white: { fontSize: 16, color: "#FFFEF9" },
-  big: { fontSize: 24, color: "#FFFEF9", fontWeight: "700" },
-  error: { fontSize: 16, color: "#952E23", lineHeight: 22 },
+  hero: { backgroundColor: color.deep, borderRadius: 18, padding: 20, gap: 8 },
+  gold: { color: color.gold, fontWeight: "600", fontSize: 16 },
+  white: { fontSize: 16, color: color.surface },
+  big: { fontSize: 24, color: color.surface, fontWeight: "700" },
+  error: { fontSize: 16, color: color.danger, lineHeight: 22 },
 });

@@ -1,5 +1,6 @@
 import { readNotices } from "../controllers/mobile-notices.controller.js";
 import { mobileProfile } from "../controllers/mobile-profile.controller.js";
+import { careLimit } from "../middleware/rate-limit.js";
 import { Router } from "express";
 import { readVisits } from "../controllers/patient-visits.controller.js";
 import { verifyToken, requireRole } from "../middleware/auth.middleware.js";
@@ -26,7 +27,11 @@ router.use(requireRole([UserRole.PATIENT]));
 router.route("/mobile-profile").get(mobileProfile).put(mobileProfile);
 router.get("/library/:kind", readLibrary("list"));
 router.get("/library/:kind/:id", readLibrary("detail"));
-router.get("/library/reports/:id/preview", readLibrary("preview"));
+router.get(
+  "/library/reports/:id/preview",
+  careLimit("preview", 60),
+  readLibrary("preview"),
+);
 router.get("/notices", readNotices);
 router.get("/notices/:id", readNotices);
 router.get("/next-visit", readVisits("next"));

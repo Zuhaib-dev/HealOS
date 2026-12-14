@@ -32,6 +32,7 @@ export enum AppointmentSource {
 }
 
 export interface IAppointment extends Document {
+  change?: { key: string; date?: string; state: "WAITING" | "DECLINED" };
   bookingKey?: string;
   bookingFingerprint?: string;
   invoicePending?: boolean;
@@ -64,6 +65,13 @@ export interface IAppointment extends Document {
 
 const appointmentSchema = new Schema<IAppointment>(
   {
+    change: {
+      type: new Schema(
+        { key: String, date: String, state: String },
+        { _id: false },
+      ),
+      select: false,
+    },
     bookingKey: { type: String, select: false },
     bookingFingerprint: { type: String, select: false },
     invoicePending: { type: Boolean, select: false },
@@ -151,6 +159,10 @@ appointmentSchema.index(
 appointmentSchema.index(
   { invoicePending: 1, updatedAt: 1 },
   { partialFilterExpression: { invoicePending: true } },
+);
+appointmentSchema.index(
+  { "change.state": 1, date: 1 },
+  { partialFilterExpression: { "change.state": "WAITING" } },
 );
 export const Appointment = mongoose.model<IAppointment>(
   "Appointment",

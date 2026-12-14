@@ -12,6 +12,7 @@ import { fetchQueueApi, type AppointmentRecord } from "@/lib/api/reception";
 import { updateAppointmentStatusApi } from "@/lib/api/appointment";
 import { toast } from "sonner";
 import { getSocket } from "@/lib/socket";
+import { ChangeRequests } from "./change-requests";
 import { ReceptionHeader } from "@/components/reception/reception-header";
 
 function waitMinutes(createdAt: string) {
@@ -139,6 +140,7 @@ export function QueuePanel() {
         }
       />
 
+      <ChangeRequests refresh={loadQueue} />
       {loading ? (
         <div className="grid gap-px bg-border/60 lg:grid-cols-2">
           {Array.from({ length: 2 }).map((_, i) => (

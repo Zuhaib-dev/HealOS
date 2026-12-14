@@ -72,3 +72,31 @@ export function accountLimit(kind: "send" | "code" | "login"): RequestHandler {
     next();
   };
 }
+
+// Authenticated actions share a per-user budget across devices and processes.
+export function careLimit(action: string, maximum: number): RequestHandler {
+  return async (req, res, next) => {
+    const minute = Math.floor(Date.now() / 60000);
+    const id = createHmac("sha256", envConfig.JWT_REFRESH_SECRET)
+      .update(["care", action, minute, req.user!.id].join("|"))
+      .digest("hex");
+    try {
+      const row = await AuthWindow.findOneAndUpdate(
+        { _id: id },
+        {
+          $inc: { count: 1 },
+          $setOnInsert: { expiresAt: new Date((minute + 1) * 60000) },
+        },
+        { upsert: true, new: true },
+      );
+      if (row.count > maximum) {
+        res.status(429).json({ success: false });
+        return;
+      }
+    } catch {
+      res.status(503).json({ success: false });
+      return;
+    }
+    next();
+  };
+}

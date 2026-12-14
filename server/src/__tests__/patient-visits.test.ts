@@ -2,7 +2,17 @@ import request from "supertest";
 import { Types } from "mongoose";
 import { AuditLog } from "../models/audit-log.model";
 import app from "../app";
-import { Appointment, User, UserRole, PatientProfile } from "../models";
+import { envConfig } from "../config/env";
+import { VisitMessage } from "../controllers/visit-thread.controller";
+import {
+  Appointment,
+  Invoice,
+  DoctorAvailability,
+  ProfessionalProfile,
+  User,
+  UserRole,
+  PatientProfile,
+} from "../models";
 import { startSession } from "../services/mobile-session.service";
 import { generateToken } from "../services/auth.service";
 import { upcomingVisits } from "../controllers/patient-visits.controller";
@@ -200,3 +210,150 @@ it.each(["history", "upcoming"])(
     expect(ids).toEqual(view === "history" ? expected.reverse() : expected);
   },
 );
+
+async function staff(role: UserRole) {
+  const user = await User.create({
+    email: new Types.ObjectId() + "@example.test",
+    name: "Staff",
+    role,
+    isEmailVerified: true,
+  });
+  if (role === UserRole.DOCTOR)
+    await ProfessionalProfile.create({
+      user: user.id,
+      requestedRole: "DOCTOR",
+      degree: "Demo",
+      specialization: "Demo",
+      experienceYears: 2,
+      licenseNumber: "Demo",
+      status: "APPROVED",
+    });
+  return { id: user.id, token: generateToken(user.id, role) };
+}
+const api = "/api/v1/appointments/";
+const send = (
+  token: string,
+  path: string,
+  data: object,
+  method: "post" | "put" = "post",
+) => request(app)[method](path).auth(token, { type: "bearer" }).send(data);
+
+it("encrypts messages, scopes participants, deduplicates and honors opt-out", async () => {
+  const a = await patient(),
+    other = await patient(),
+    doctor = await staff(UserRole.DOCTOR),
+    stranger = await staff(UserRole.DOCTOR);
+  const row = await Appointment.create(booking(a.id, { doctor: doctor.id }));
+  const path = api + row.id + "/thread";
+  await read(other.token, path).expect(404);
+  await read(stranger.token, path).expect(404);
+  const { key } = (await read(a.token, path).expect(200)).body;
+  const text = "private synthetic message";
+  await send(a.token, path, { key, text, author: "DOCTOR" }).expect(400);
+  await send(a.token, path, { key, text }).expect(200);
+  await send(a.token, path, { key, text }).expect(200);
+  await send(a.token, path, { key, text: "changed" }).expect(409);
+  expect(await VisitMessage.countDocuments()).toBe(1);
+  expect(JSON.stringify(await VisitMessage.find())).not.toContain(text);
+  const reply = (await read(doctor.token, path).expect(200)).body;
+  expect(reply.messages[0]).toMatchObject({ author: "PATIENT", text });
+  const settings = api + "notifications";
+  const token = "ExpoPushToken[synthetic]";
+  await send(a.token, settings, { token }, "put").expect(400);
+  const mock = jest
+    .spyOn(global, "fetch")
+    .mockResolvedValue(new Response("{}"));
+  const previous = envConfig.MOBILE_PUSH;
+  try {
+    envConfig.MOBILE_PUSH = "on";
+    await send(a.token, settings, { token }, "put").expect(200);
+    await send(doctor.token, path, {
+      key: reply.key,
+      text: "private reply",
+    }).expect(200);
+    await read(a.token, path).expect(200);
+    expect(mock).toHaveBeenCalledTimes(1);
+    const payload = JSON.parse(String(mock.mock.calls[0]![1]!.body));
+    expect(payload).toEqual([
+      { to: token, body: "Open HealOS to check for updates.", ttl: 900 },
+    ]);
+    await send(a.token, settings, { token: null }, "put").expect(200);
+    const after = (await read(a.token, path)).body;
+    expect(after.messages[1].author).toBe("DOCTOR");
+    await send(doctor.token, path, {
+      key: after.key,
+      text: "another reply",
+    }).expect(200);
+    await read(a.token, path).expect(200);
+    expect(mock).toHaveBeenCalledTimes(1);
+  } finally {
+    envConfig.MOBILE_PUSH = previous;
+    mock.mockRestore();
+  }
+  await Appointment.updateOne({ _id: row.id }, { status: "CANCELLED" });
+  await read(a.token, path).expect(404);
+});
+
+it("checks reception authority, request freshness and invoice state before changes", async () => {
+  const a = await patient(),
+    other = await patient(),
+    desk = await staff(UserRole.RECEPTIONIST),
+    doctor = await staff(UserRole.DOCTOR);
+  const row = await Appointment.create(
+    booking(a.id, { doctor: doctor.id, razorpayPaymentId: undefined }),
+  );
+  const bill = await Invoice.create({
+    appointment: row.id,
+    patient: a.id,
+    issuedBy: a.id,
+    totalAmount: row.amount,
+    payer: "self",
+    items: [{ description: "Demo", amount: row.amount }],
+  });
+  const path = api + row.id + "/change",
+    decision = api + row.id + "/decision";
+  const change = (action: string, extra = {}) =>
+    send(a.token, path, { action, ...extra }, "put");
+  const approve = (key: string) =>
+    send(desk.token, decision, { key, approve: true });
+  await read(other.token, path).expect(404);
+  await read(a.token, api + "changes").expect(403);
+  await change("MOVE", { date: "2020-01-01" }).expect(400);
+  const first = (await change("CANCEL").expect(200)).body.request;
+  await change("CANCEL").expect(409);
+  await send(a.token, decision, { key: first.key, approve: true }).expect(403);
+  await change("WITHDRAW", { key: first.key }).expect(200);
+  await approve(first.key).expect(409);
+  await DoctorAvailability.create({
+    doctor: doctor.id,
+    weekdays: [0, 1, 2, 3, 4, 5, 6],
+    startTime: "10:00",
+    endTime: "12:00",
+    slotDurationMinutes: 30,
+    maxPatientsPerDay: 4,
+    consultationFee: row.amount,
+    advanceFee: 20,
+    active: true,
+  });
+  const date = "2099-01-02";
+  const move = (await change("MOVE", { date }).expect(200)).body.request;
+  const conflict = await Appointment.create(
+    booking(other.id, { doctor: doctor.id, date }),
+  );
+  await approve(move.key).expect(409);
+  await Appointment.deleteOne({ _id: conflict.id });
+  await approve(move.key).expect(200);
+  expect((await Appointment.findById(row.id))!.date).toBe(date);
+  const cancel = (await change("CANCEL").expect(200)).body.request;
+  expect(
+    (await read(desk.token, api + "changes").expect(200)).body.requests,
+  ).toHaveLength(1);
+  await Invoice.updateOne({ _id: bill.id }, { status: "PAID" });
+  await approve(cancel.key).expect(409);
+  expect((await Appointment.findById(row.id))!.status).toBe("CONFIRMED");
+  await Invoice.updateOne({ _id: bill.id }, { status: "PENDING" });
+  await approve(cancel.key).expect(200);
+  expect((await Appointment.findById(row.id))!.status).toBe("CANCELLED");
+  expect((await Invoice.findById(bill.id))!.status).toBe("CANCELLED");
+  await approve(cancel.key).expect(409);
+});

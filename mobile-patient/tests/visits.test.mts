@@ -329,3 +329,40 @@ test("notice metadata rejects leaked content and detail rejects a changed identi
   await assert.rejects(session.notices(), { status: 502 });
   await assert.rejects(session.notice(visit.id), { status: 502 });
 });
+
+test("visit actions reject cross-visit responses, invalid changes and malformed push tokens", async (t) => {
+  const key = "0970cb39-c068-48ac-adc5-b97208c62eda";
+  let calls = 0;
+  const { session, saved } = await setup(t, async (path, init) => {
+    calls++;
+    assert.equal(path, "/appointments/" + visit.id + "/thread");
+    assert.equal(init.method, "POST");
+    assert.deepEqual(JSON.parse(String(init.body)), { key, text: "synthetic" });
+    return respond({ success: true, id: "b".repeat(24), key, messages: [] });
+  });
+  await assert.rejects(session.thread(visit.id, { text: "synthetic", key }));
+  await assert.rejects(session.thread("../patient"));
+  await assert.rejects(session.notifications("invalid"));
+  await assert.rejects(
+    session.change(visit.id, { action: "MOVE", date: "2028-02-30" }),
+  );
+  assert.equal(calls, 1);
+  assert.ok(!saved()?.includes("synthetic"));
+});
+test("page requests bind the response to the requested page", async (t) => {
+  const { session } = await setup(t, async (path) => {
+    assert.equal(
+      path,
+      "/patient/library/reports/" + visit.id + "/preview?page=2",
+    );
+    return respond({
+      success: true,
+      id: visit.id,
+      page: 1,
+      pageCount: 2,
+      jpeg: "/9j/AAAA",
+    });
+  });
+  await assert.rejects(session.reportPage(visit.id, 2));
+  await assert.rejects(session.reportPage(visit.id, 0));
+});

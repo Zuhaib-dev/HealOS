@@ -94,6 +94,8 @@ export const libraryPreview = z
   .object({
     success: z.literal(true),
     id: visitId,
+    page: z.number().int().min(1).max(50).optional(),
+    pageCount: z.number().int().min(1).max(50).optional(),
     jpeg: z
       .string()
       .max(1400000)

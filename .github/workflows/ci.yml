@@ -45,6 +45,9 @@ jobs:
           path: ~/.cache/mongodb-binaries
           key: mongodb-binaries-${{ runner.os }}-8.2.6
 
+      - name: Install PDF preview tools
+        run: sudo apt-get update && sudo apt-get install -y poppler-utils
+
       - name: Backend API Tests
         run: npx jest --runInBand
         working-directory: ./server

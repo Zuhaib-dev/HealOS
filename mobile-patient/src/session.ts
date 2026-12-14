@@ -1,5 +1,12 @@
 import {
   API_PREFIX,
+  messageInput,
+  visitThread,
+  notificationSettings,
+  pushInput,
+  changeResponse,
+  changeInput,
+  type ChangeInput,
   noticeList,
   noticeDetail,
   mobileSession,
@@ -354,13 +361,61 @@ export class PatientSession {
       throw new AuthError(502);
     return result.data;
   }
+  async thread(
+    id: string,
+    input?: { text: string; key: string },
+    signal?: AbortSignal,
+  ) {
+    const path = "/appointments/" + visitId.parse(id) + "/thread";
+    const data = visitThread.parse(
+      input
+        ? await this.write(path, messageInput.parse(input), "POST")
+        : await this.read(path, signal),
+    );
+    if (data.id !== id) throw new AuthError(502);
+    return data;
+  }
+  async change(id: string, input?: ChangeInput, signal?: AbortSignal) {
+    const path = "/appointments/" + visitId.parse(id) + "/change";
+    const data = changeResponse.parse(
+      input
+        ? await this.write(path, changeInput.parse(input), "PUT")
+        : await this.read(path, signal),
+    );
+    if (data.id !== id) throw new AuthError(502);
+    return data;
+  }
+  async notifications(token?: string | null) {
+    const path = "/appointments/notifications";
+    return notificationSettings.parse(
+      token === undefined
+        ? await this.read(path)
+        : await this.write(path, pushInput.parse({ token }), "PUT"),
+    );
+  }
   async reportPreview(id: string, signal?: AbortSignal) {
+    return (await this.reportPage(id, 1, signal)).uri;
+  }
+  async reportPage(id: string, page: number, signal?: AbortSignal) {
+    if (!Number.isInteger(page) || page < 1 || page > 50)
+      throw new AuthError(400);
     if (!visitId.safeParse(id).success) throw new AuthError(400);
     const result = libraryPreview.safeParse(
-      await this.read("/patient/library/reports/" + id + "/preview", signal),
+      await this.read(
+        "/patient/library/reports/" +
+          id +
+          "/preview" +
+          (page === 1 ? "" : "?page=" + page),
+        signal,
+      ),
     );
     if (!result.success || result.data.id !== id) throw new AuthError(502);
-    return "data:image/jpeg;base64," + result.data.jpeg;
+    if ((result.data.page ?? 1) !== page || page > (result.data.pageCount ?? 1))
+      throw new AuthError(502);
+    return {
+      uri: "data:image/jpeg;base64," + result.data.jpeg,
+      count: result.data.pageCount ?? 1,
+    };
   }
 
   async visits(view: VisitView, cursor?: string, signal?: AbortSignal) {

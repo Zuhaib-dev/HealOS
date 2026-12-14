@@ -124,8 +124,13 @@ export const verifyToken = async (
       const route = req.method + " " + req.baseUrl + req.path;
       const bookingAccess =
         req.baseUrl === API_PREFIX + "/appointments" &&
-        ((req.method === "GET" &&
-          ["/doctors-list", "/availability"].includes(req.path)) ||
+        ((["GET", "POST"].includes(req.method) &&
+          /^\/[a-f0-9]{24}\/thread$/.test(req.path)) ||
+          (["GET", "PUT"].includes(req.method) &&
+            (/^\/[a-f0-9]{24}\/change$/.test(req.path) ||
+              req.path === "/notifications")) ||
+          (req.method === "GET" &&
+            ["/doctors-list", "/availability"].includes(req.path)) ||
           (req.method === "POST" && req.path === "/book"));
       const profileAccess =
         req.baseUrl === API_PREFIX + "/patient" &&

@@ -1,3 +1,4 @@
+import { clearReminder } from "./VisitTools";
 import { color } from "./theme";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -160,6 +161,7 @@ function PatientApp() {
         go("locked");
         return;
       }
+      void clearReminder().catch(() => undefined);
       go("login", info);
       void session
         .logout()

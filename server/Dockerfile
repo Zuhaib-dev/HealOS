@@ -13,6 +13,7 @@ RUN npx turbo run build --filter=@healos/shared
 RUN npx turbo run build --filter=@healos/server
 
 FROM node:20-alpine AS runner
+RUN apk add --no-cache poppler-utils font-dejavu
 WORKDIR /app
 
 ENV NODE_ENV=production

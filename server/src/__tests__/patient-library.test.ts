@@ -213,3 +213,64 @@ it("checks verified ownership and session on each open, never follows external f
     await unlink(file).catch(() => undefined);
   }
 });
+
+// Minimal two-page PDF. Keep test fixtures independent of a browser/PDF SDK.
+function samplePdf() {
+  let file = "%PDF-1.4\n";
+  const offsets: number[] = [];
+  for (const object of [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+    ...["100 200", "200 100"].map(
+      (size) =>
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " +
+        size +
+        "] /Resources << >> >>",
+    ),
+  ]) {
+    offsets.push(file.length);
+    file += offsets.length + " 0 obj\n" + object + "\nendobj\n";
+  }
+  const start = file.length;
+  file +=
+    "xref\n0 5\n0000000000 65535 f \n" +
+    offsets.map((n) => String(n).padStart(10, "0") + " 00000 n \n").join("");
+  return (
+    file +
+    "trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n" +
+    start +
+    "\n%%EOF\n"
+  );
+}
+it("renders only the requested verified PDF page and rechecks access on every page", async () => {
+  const a = await patient(),
+    b = await patient();
+  const name = "test-" + new Types.ObjectId() + ".pdf",
+    file = "uploads/reports/" + name;
+  await mkdir("uploads/reports", { recursive: true });
+  await writeFile(file, samplePdf(), { flag: "wx" });
+  try {
+    const report = await DiagnosticReport.create({
+      patient: a.id,
+      title: "Demo",
+      state: "verified",
+      localFileName: name,
+    });
+    const path = "reports/" + report.id + "/preview";
+    await get(b.token, path + "?page=2").expect(404);
+    await get(a.token, path + "?page=51").expect(400);
+    await get(a.token, path + "?page=3").expect(404);
+    const first = (await get(a.token, path).expect(200)).body;
+    expect(first).toMatchObject({ page: 1, pageCount: 2 });
+    const second = (await get(a.token, path + "?page=2").expect(200)).body;
+    expect(second).toMatchObject({ page: 2, pageCount: 2 });
+    expect(first.jpeg).not.toBe(second.jpeg);
+    await DiagnosticReport.updateOne(
+      { _id: report.id },
+      { state: "quarantined" },
+    );
+    await get(a.token, path + "?page=2").expect(404);
+  } finally {
+    await unlink(file);
+  }
+});

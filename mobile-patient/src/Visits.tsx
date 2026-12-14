@@ -1,3 +1,4 @@
+import { VisitTools } from "./VisitTools";
 import { feedback } from "./feedback";
 import { color, patientLayout, layout } from "./theme";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -359,7 +360,15 @@ function VisitContent({ go, tab, id, open, session, exit }: ScreenProps) {
       }
       renderItem={({ item }) =>
         id ? (
-          <Detail visit={item} />
+          <>
+            <Detail visit={item} />
+            <VisitTools
+              key={[item.id, item.date, item.status].join("-")}
+              visit={item}
+              session={session}
+              expire={() => exit(false, "Please sign in again.")}
+            />
+          </>
         ) : (
           <VisitCard
             visit={item}
@@ -662,7 +671,7 @@ function Detail({ visit }: { visit: VisitDetail }) {
           [
             "Cancellation",
             visit.cancellation === "PORTAL"
-              ? "Check the web portal within 30 minutes of booking."
+              ? "Contact reception about paid visit changes."
               : "Contact clinic reception.",
           ],
         ]

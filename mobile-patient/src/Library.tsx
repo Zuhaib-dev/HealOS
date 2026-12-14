@@ -18,6 +18,7 @@ import {
   type LibraryKind,
   type LibraryDetail,
 } from "@healos/shared";
+import { PortalAction } from "./VisitTools";
 import { AuthError, type PatientSession } from "./session";
 import { clinicDate } from "./visit-display";
 import { Action } from "./Form";
@@ -279,7 +280,7 @@ function Details({ record: r, ...access }: Access & { record: LibraryDetail }) {
             <Preview {...access} id={r.id} />
           ) : (
             <Text style={s.note}>
-              No mobile image preview. Check the web portal for the original.
+              No mobile preview. Check the web portal for the original.
             </Text>
           )}
         </>
@@ -300,6 +301,9 @@ function Details({ record: r, ...access }: Access & { record: LibraryDetail }) {
           <Field name="Insurance coverage" value={rupees(r.insurance)} />
           <Field name="Paid" value={rupees(r.paid)} />
           <Text style={s.title}>Balance due {rupees(r.due)}</Text>
+          {r.due > 0 && r.status !== "CANCELLED" && (
+            <PortalAction page="billing" />
+          )}
         </View>
       );
   }
@@ -307,14 +311,24 @@ function Details({ record: r, ...access }: Access & { record: LibraryDetail }) {
 function Preview({ session, expire, id }: Access & { id: string }) {
   const [show, toggle] = useState(false);
   const [uri, setUri] = useState<string>();
+  const [page, setPage] = useState(1);
+  const [count, setCount] = useState(1);
+  function move(to: number) {
+    setUri(undefined);
+    fail(false);
+    setPage(to);
+  }
   const [failed, fail] = useState(false);
   useEffect(() => {
     if (!show) return;
     const controller = new AbortController();
     session
-      .reportPreview(id, controller.signal)
+      .reportPage(id, page, controller.signal)
       .then((value) => {
-        if (!controller.signal.aborted) setUri(value);
+        if (!controller.signal.aborted) {
+          setUri(value.uri);
+          setCount(value.count);
+        }
       })
       .catch((e) => {
         if (controller.signal.aborted) return;
@@ -322,18 +336,38 @@ function Preview({ session, expire, id }: Access & { id: string }) {
         else fail(true);
       });
     return () => controller.abort();
-  }, [show, session, expire, id]);
+  }, [show, session, expire, id, page]);
   return (
     <View style={s.stack}>
       <Action
         secondary
-        label={show ? "Close preview" : "View image preview"}
+        label={show ? "Close preview" : "Preview report"}
         onPress={() => {
           setUri(undefined);
           fail(false);
+          move(1);
           toggle(!show);
         }}
       />
+      {show && count > 1 && (
+        <View style={s.stack}>
+          <Text style={s.note}>
+            Page {page} of {count}
+          </Text>
+          <Action
+            secondary
+            label="Previous page"
+            disabled={page <= 1}
+            onPress={() => move(page - 1)}
+          />
+          <Action
+            secondary
+            label="Next page"
+            disabled={page >= count}
+            onPress={() => move(page + 1)}
+          />
+        </View>
+      )}
       {show &&
         (failed ? (
           <Text style={s.note}>

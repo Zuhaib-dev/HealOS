@@ -2,6 +2,7 @@ import { createHmac } from "node:crypto";
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import path from "node:path";
+import { execFile } from "node:child_process";
 import sharp from "sharp";
 import { Types } from "mongoose";
 import type { RequestHandler } from "express";
@@ -27,9 +28,31 @@ import { getClinicDateKey } from "../utils/clinic-date.js";
 import { logAudit } from "../utils/audit.js";
 import { envConfig } from "../config/env.js";
 
-const imageName = /^[\w-]+\.(?:png|jpe?g)$/i;
+const imageName = /^[\w-]+\.(?:png|jpe?g|pdf)$/i;
 let rendering = 0;
-async function preview(patient: Types.ObjectId, id: string) {
+function poppler(
+  program: "pdfinfo" | "pdftoppm",
+  args: string[],
+  bytes: Buffer,
+) {
+  return new Promise<Buffer>((resolve, reject) => {
+    const child = execFile(
+      program,
+      [...args, "-"],
+      {
+        env: { PATH: process.env.PATH, LC_ALL: "C" },
+        encoding: "buffer",
+        timeout: 4500,
+        killSignal: "SIGKILL",
+        maxBuffer: 1024 * 1024,
+      },
+      (error, data) => (error ? reject(error) : resolve(data)),
+    );
+    child.stdin?.on("error", reject);
+    child.stdin?.end(bytes);
+  });
+}
+async function preview(patient: Types.ObjectId, id: string, page: number) {
   const report = await DiagnosticReport.findOne({
     _id: id,
     patient,
@@ -54,6 +77,40 @@ async function preview(patient: Types.ObjectId, id: string) {
         (await file.read(bytes, 0, bytes.length, 0)).bytesRead !== bytes.length
       )
         return null;
+      if (name.toLowerCase().endsWith(".pdf")) {
+        if (bytes.subarray(0, 5).toString() !== "%PDF-") return null;
+        const info = (await poppler("pdfinfo", [], bytes)).toString();
+        const pageCount = Number(/^Pages:\s+(\d+)\s*$/m.exec(info)?.[1]);
+        if (
+          !pageCount ||
+          pageCount > 50 ||
+          page > pageCount ||
+          !/^Encrypted:\s+no\s*$/m.test(info)
+        )
+          return null;
+        const jpeg = await poppler(
+          "pdftoppm",
+          [
+            "-scale-to",
+            "1200",
+            "-f",
+            String(page),
+            "-l",
+            String(page),
+            "-singlefile",
+            "-jpeg",
+          ],
+          bytes,
+        );
+        return libraryPreview.parse({
+          success: true,
+          id,
+          page,
+          pageCount,
+          jpeg: jpeg.toString("base64"),
+        });
+      }
+      if (page !== 1) return null;
       if (
         !bytes.subarray(0, 3).equals(Buffer.from([255, 216, 255])) &&
         bytes.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a"
@@ -271,7 +328,15 @@ export function readLibrary(
       const parsed = libraryKind.safeParse(
         mode === "preview" ? "reports" : req.params.kind,
       );
-      const query = libraryQuery.safeParse(req.query);
+      const { page, ...params } = req.query;
+      if (
+        page !== undefined &&
+        (mode !== "preview" ||
+          typeof page !== "string" ||
+          !/^([1-9]|[1-4]\d|50)$/.test(page))
+      )
+        return await send(400);
+      const query = libraryQuery.safeParse(params);
       const id = mode === "list" ? undefined : req.params.id;
       if (
         !parsed.success ||
@@ -282,7 +347,7 @@ export function readLibrary(
         return await send(400);
       const kind = parsed.data;
       if (mode === "preview") {
-        const data = await preview(patient, String(id));
+        const data = await preview(patient, String(id), Number(page ?? 1));
         return data ? await send(200, data) : await send(404);
       }
       const cursor = query.data.cursor;

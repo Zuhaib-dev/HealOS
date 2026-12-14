@@ -47,6 +47,11 @@ const envSchema = z
 
     // JWT
     JWT_SECRET: z.string().default(DEV_JWT_SECRET),
+    MOBILE_MESSAGE_KEY: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/i)
+      .optional(),
+    MOBILE_PUSH: z.enum(["on", "off"]).default("off"),
     MOBILE_ACCESS: z.enum(["off", "pilot", "all"]).optional(),
     MOBILE_PILOT_IDS: z
       .string()

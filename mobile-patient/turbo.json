@@ -7,6 +7,7 @@
         "ANDROID_SDK_ROOT",
         "EXPO_NO_TELEMETRY",
         "EXPO_OFFLINE",
+        "EXPO_PUBLIC_PORTAL_ORIGIN",
         "EXPO_PUBLIC_API_ORIGIN"
       ]
     }

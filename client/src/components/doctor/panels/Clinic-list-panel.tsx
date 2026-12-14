@@ -12,6 +12,7 @@ import {
   CheckCircle2,
 } from "lucide-react";
 import { ActionButton } from "@/components/admin/admin-shell";
+import { VisitMessages } from "@/components/doctor/shared/visit-messages";
 import { DoctorHeader } from "@/components/doctor/doctor-header";
 import {
   updateAppointmentStatusApi,
@@ -371,6 +372,11 @@ export function ClinicPanel() {
                   </p>
                 )}
                 <div className="mt-4 flex flex-wrap gap-2">
+                  {["CONFIRMED", "IN_PROGRESS"].includes(
+                    appointment.status,
+                  ) && (
+                    <VisitMessages key={appointment._id} id={appointment._id} />
+                  )}
                   {appointment.status === "PENDING" && (
                     <>
                       <button
@@ -484,6 +490,9 @@ export function ClinicPanel() {
                     </Td>
                     <Td>
                       <div className="flex items-center gap-2">
+                        {["CONFIRMED", "IN_PROGRESS"].includes(a.status) && (
+                          <VisitMessages key={a._id} id={a._id} />
+                        )}
                         {a.status === "PENDING" && (
                           <>
                             <button

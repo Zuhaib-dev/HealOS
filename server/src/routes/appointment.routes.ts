@@ -1,3 +1,4 @@
+import { careLimit } from "../middleware/rate-limit.js";
 import { Router } from "express";
 import {
   bookAppointment,
@@ -12,6 +13,15 @@ import { verifyToken, requireRole } from "../middleware/auth.middleware";
 import { PatientProfile } from "../models/patient-profile.model.js";
 import { UserRole } from "../models";
 
+import {
+  thread,
+  notifications,
+} from "../controllers/visit-thread.controller.js";
+import {
+  change,
+  requests,
+  decide,
+} from "../controllers/visit-change.controller.js";
 const router = Router();
 router.use((_req, res, next) => {
   res.set("Cache-Control", "private, no-store");
@@ -41,6 +51,35 @@ const patientAccess: import("express").RequestHandler = async (
 router.get("/doctors-list", verifyToken, patientAccess, getAvailableDoctors);
 router.get("/availability", verifyToken, patientAccess, getDoctorAvailability);
 
+const participants = [
+  verifyToken,
+  patientAccess,
+  requireRole([UserRole.DOCTOR, UserRole.PATIENT]),
+];
+router
+  .route("/:id/thread")
+  .get(...participants, thread)
+  .post(...participants, careLimit("messages", 20), thread);
+router
+  .route("/:id/change")
+  .get(verifyToken, patientAccess, change)
+  .put(verifyToken, patientAccess, careLimit("changes", 12), change);
+router
+  .route("/notifications")
+  .get(verifyToken, patientAccess, notifications)
+  .put(verifyToken, patientAccess, careLimit("alerts", 8), notifications);
+router.get(
+  "/changes",
+  verifyToken,
+  requireRole([UserRole.RECEPTIONIST]),
+  requests,
+);
+router.post(
+  "/:id/decision",
+  verifyToken,
+  requireRole([UserRole.RECEPTIONIST]),
+  decide,
+);
 // Patient routes
 router.post("/book", verifyToken, patientAccess, bookAppointment);
 router.get("/patient", verifyToken, getPatientAppointments);

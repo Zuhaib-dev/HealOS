@@ -1,4 +1,5 @@
 import { openMobileCall } from "../services/mobile-call.service.js";
+import multer from "multer";
 import { careLimit } from "../middleware/rate-limit.js";
 import { Router } from "express";
 import {
@@ -73,9 +74,58 @@ const participants = [
   patientAccess,
   requireRole([UserRole.DOCTOR, UserRole.PATIENT]),
 ];
+const patientPhoto = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    files: 1,
+    fileSize: 3 * 1024 * 1024,
+    fields: 2,
+    parts: 4,
+    fieldSize: 4096,
+  },
+}).single("photo");
+router.post(
+  "/:id/thread/photos",
+  verifyToken,
+  patientAccess,
+  requireRole([UserRole.PATIENT]),
+  careLimit("thread-photo", 5),
+  (req, res, next) => {
+    patientPhoto(req, res, (error) => {
+      if (error) {
+        res.sendStatus(
+          error instanceof multer.MulterError &&
+            error.code === "LIMIT_FILE_SIZE"
+            ? 413
+            : 400,
+        );
+        return;
+      }
+      if (!req.file) {
+        res.sendStatus(400);
+        return;
+      }
+      next();
+    });
+  },
+  thread,
+);
+router.get(
+  "/:id/thread/photos/:photoKey",
+  ...participants,
+  careLimit("thread-photo-read", 20),
+  thread,
+);
+router.get(
+  "/:id/thread/reports/:reportId",
+  ...participants,
+  careLimit("thread-report", 20),
+  thread,
+);
 router
   .route("/:id/thread")
   .get(...participants, thread)
+  .put(...participants, careLimit("thread-read", 18), thread)
   .post(...participants, careLimit("messages", 20), thread);
 router
   .route("/:id/change")

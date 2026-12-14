@@ -6,7 +6,7 @@ import { color } from "./theme";
 import type { PatientSession } from "./session";
 
 const checkoutInProgress = new WeakSet<PatientSession>();
-const nativeBuild =
+export const canUseNativeCheckout =
   Platform.OS !== "web" &&
   Constants.executionEnvironment !== ExecutionEnvironment.StoreClient;
 
@@ -15,17 +15,19 @@ export function InvoiceCheckout({
   id,
   due,
   refresh,
+  advance = false,
 }: {
   session: PatientSession;
   id: string;
   due: number;
   refresh: () => void;
+  advance?: boolean;
 }) {
   const [available, setAvailable] = useState(false);
   const [busy, setBusy] = useState(false);
   const [uncertain, setUncertain] = useState(false);
   useEffect(() => {
-    if (!nativeBuild) return;
+    if (!canUseNativeCheckout) return;
     const controller = new AbortController();
     void session
       .invoiceCheckoutAvailable(controller.signal)
@@ -42,15 +44,21 @@ export function InvoiceCheckout({
     setBusy(true);
     setUncertain(false);
     try {
+      const pay = advance
+        ? session.payAdvance.bind(session)
+        : session.payInvoice.bind(session);
       if (uncertain) {
-        await session.payInvoice(id, due);
+        const applied = await pay(id, due);
+        if (!applied && advance) return;
       } else {
         const razorpay = (await import("react-native-razorpay")).default;
-        await session.payInvoice(id, due, (details) =>
+        await pay(id, due, (details) =>
           razorpay.open({
             ...details,
             name: "HealOS",
-            description: "Test invoice payment",
+            description: advance
+              ? "Test booking advance"
+              : "Test invoice payment",
           }),
         );
       }
@@ -69,7 +77,11 @@ export function InvoiceCheckout({
       </Text>
       <Action
         label={
-          uncertain ? "Check previous payment" : "Pay invoice in test mode"
+          uncertain
+            ? "Check previous payment"
+            : advance
+              ? "Pay booking advance in test mode"
+              : "Pay invoice in test mode"
         }
         busy={busy}
         onPress={() => void pay()}

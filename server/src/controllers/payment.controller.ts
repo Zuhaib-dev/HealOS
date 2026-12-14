@@ -12,6 +12,11 @@ import {
 } from "../models/index.js";
 import { AppError } from "../middleware/error-handler.js";
 import { envConfig } from "../config/env.js";
+import { notifyPatient } from "../services/mobile-push.service.js";
+import { ensureInvoice } from "../services/mobile-booking.service.js";
+import { upcomingVisits } from "./patient-visits.controller.js";
+import { pendingAdvance, checkoutCallback, visitId } from "@healos/shared";
+import type { RequestHandler } from "express";
 import { getIO } from "../socket.js";
 
 const objectIdSchema = z.string().regex(/^[a-f\d]{24}$/i);
@@ -352,6 +357,7 @@ export const createRazorpayOrder = async (req: Request, res: Response) => {
     if (parsed.data.appointmentId) {
       const appointment = await Appointment.findOne({
         _id: parsed.data.appointmentId,
+        nativeOnline: { $ne: true },
         patient: patientId,
         paymentMethod: "ONLINE",
         paymentStatus: PaymentStatus.PENDING_ONLINE,
@@ -549,6 +555,7 @@ export const verifyPayment = async (req: Request, res: Response) => {
     if (appointmentId) {
       const appointment = await Appointment.findOne({
         _id: appointmentId,
+        nativeOnline: { $ne: true },
         patient: patientId,
         paymentMethod: "ONLINE",
       });
@@ -796,5 +803,314 @@ export const verifyPayment = async (req: Request, res: Response) => {
           ? error.message
           : "Could not verify the payment. Please refresh your billing page.",
     });
+  }
+};
+
+const advanceOrder = z
+  .object({ appointmentId: visitId, checkOnly: z.literal(true).optional() })
+  .strict();
+const advanceVerification = checkoutCallback
+  .extend({ appointmentId: visitId })
+  .strict();
+const exactAdvance = (row: { amount: number; advanceAmount?: number }) =>
+  rupeesToPaise(Math.min(row.advanceAmount ?? 0, row.amount));
+
+export const pendingMobileAdvance: RequestHandler = async (req, res) => {
+  const row = await Appointment.findOne({
+    patient: req.user!.id,
+    nativeOnline: true,
+    status: "PENDING",
+    paymentStatus: "PENDING_ONLINE",
+  }).select("date timeSlot amount advanceAmount type");
+  res.json(
+    pendingAdvance.parse({
+      success: true,
+      hold: row
+        ? {
+            id: row.id,
+            date: row.date,
+            timeSlot: row.timeSlot,
+            advance: exactAdvance(row) / 100,
+            type: row.type,
+          }
+        : null,
+    }),
+  );
+};
+
+export function mobileAdvance(verify: boolean): RequestHandler {
+  return async (req, res) => {
+    try {
+      const input = (verify ? advanceVerification : advanceOrder).safeParse(
+        req.body,
+      );
+      if (!input.success) {
+        res.sendStatus(400);
+        return;
+      }
+      const patient = req.user!.id;
+      const filter = {
+        _id: input.data.appointmentId,
+        patient,
+        nativeOnline: true,
+      };
+      let row = await Appointment.findOne(filter).select(
+        "+invoicePending +advanceCapturedAt +advancePaymentMethod",
+      );
+      if (!row) {
+        res.sendStatus(404);
+        return;
+      }
+      const callback =
+        "razorpay_payment_id" in input.data ? input.data : undefined;
+      if (
+        callback &&
+        (row.razorpayOrderId !== callback.razorpay_order_id ||
+          !validSignature(
+            callback.razorpay_order_id,
+            callback.razorpay_payment_id,
+            callback.razorpay_signature,
+          ))
+      ) {
+        res.sendStatus(400);
+        return;
+      }
+      if (row.razorpayPaymentId && row.paymentStatus !== "PENDING_ONLINE") {
+        if (
+          callback &&
+          row.razorpayPaymentId !== callback.razorpay_payment_id
+        ) {
+          res.sendStatus(409);
+          return;
+        }
+        if (row.invoicePending) await ensureInvoice(row);
+        res.json({ success: true, paymentApplied: true });
+        return;
+      }
+      const pending = {
+        ...filter,
+        status: "PENDING",
+        paymentStatus: "PENDING_ONLINE",
+      };
+      if (row.status !== "PENDING" || row.paymentStatus !== "PENDING_ONLINE") {
+        res.sendStatus(409);
+        return;
+      }
+      const gateway = getRazorpayClient();
+      const amount = exactAdvance(row);
+      if (amount <= 0) {
+        res.sendStatus(409);
+        return;
+      }
+      const bookable = async () =>
+        Boolean(
+          await Appointment.exists({
+            ...pending,
+            ...upcomingVisits(new Date()),
+            status: "PENDING",
+          }),
+        );
+      const checkOnly = "checkOnly" in input.data && input.data.checkOnly;
+      if (!row.razorpayOrderId) {
+        if (callback) {
+          res.sendStatus(409);
+          return;
+        }
+        if (checkOnly) {
+          res.json({ success: true, paymentPending: true });
+          return;
+        }
+        if (
+          !(await bookable()) ||
+          row.createdAt.getTime() < Date.now() - 15 * 60000
+        ) {
+          res.sendStatus(409);
+          return;
+        }
+        const order = await gateway.orders.create({
+          amount,
+          currency: "INR",
+          receipt: crypto.randomUUID(),
+        });
+        // Concurrent requests may create unused orders. Checkout only receives the persisted order.
+        await Appointment.updateOne(
+          { ...pending, razorpayOrderId: { $exists: false } },
+          { $set: { razorpayOrderId: order.id } },
+        );
+        row = await Appointment.findOne(pending);
+        if (!row?.razorpayOrderId) {
+          res.sendStatus(409);
+          return;
+        }
+      }
+      const orderId = row.razorpayOrderId;
+      if (!orderId) {
+        res.sendStatus(409);
+        return;
+      }
+      const order = await gateway.orders.fetch(orderId);
+      if (
+        order.id !== orderId ||
+        order.currency !== "INR" ||
+        Number(order.amount) !== amount
+      ) {
+        res.sendStatus(409);
+        return;
+      }
+      if (order.status !== "paid") {
+        if (callback) {
+          res.sendStatus(409);
+          return;
+        }
+        if (checkOnly) {
+          res.json({ success: true, paymentPending: true });
+          return;
+        }
+        if (
+          !(await bookable()) ||
+          !["created", "attempted"].includes(order.status)
+        ) {
+          res.sendStatus(409);
+          return;
+        }
+        const { items } = await gateway.orders.fetchPayments(orderId);
+        if (
+          items.some((payment) =>
+            ["authorized", "captured"].includes(payment.status),
+          )
+        ) {
+          res.sendStatus(409);
+          return;
+        }
+        res.json({
+          success: true,
+          keyId: envConfig.RAZORPAY_KEY_ID,
+          order: { id: orderId, amount, currency: "INR", status: order.status },
+        });
+        return;
+      }
+      let paymentId = callback?.razorpay_payment_id;
+      if (!paymentId) {
+        const { items } = await gateway.orders.fetchPayments(orderId);
+        const captured = items.filter(
+          (item) =>
+            item.order_id === orderId &&
+            item.captured === true &&
+            item.status === "captured",
+        );
+        if (captured.length !== 1 || !captured[0]) {
+          res.sendStatus(409);
+          return;
+        }
+        paymentId = captured[0].id;
+      }
+      const payment = await verifyCapturedPayment(
+        gateway,
+        orderId,
+        paymentId,
+        amount,
+      );
+      const updated = await Appointment.updateOne(
+        { ...pending, razorpayOrderId: orderId },
+        {
+          $set: {
+            status: "CONFIRMED",
+            paidAmount: amount / 100,
+            paymentStatus:
+              amount >= rupeesToPaise(row.amount) ? "PAID" : "PENDING_CASH",
+            razorpayPaymentId: payment.id,
+            advanceCapturedAt: new Date(payment.created_at * 1000),
+            advancePaymentMethod: payment.method === "upi" ? "UPI" : "CARD",
+            invoicePending: true,
+          },
+        },
+      );
+      const paid = await Appointment.findOne({
+        ...filter,
+        razorpayOrderId: orderId,
+        razorpayPaymentId: payment.id,
+      }).select("+advanceCapturedAt +advancePaymentMethod");
+      if (!paid) {
+        res.sendStatus(409);
+        return;
+      }
+      await ensureInvoice(paid);
+      if (updated.modifiedCount) {
+        emitPaymentUpdates(paid._id, paid);
+        notifyPatient(String(paid.patient));
+      }
+      res.json({ success: true, paymentApplied: true });
+    } catch (error) {
+      res.status(error instanceof AppError ? error.statusCode : 502).json({
+        success: false,
+        message:
+          "Could not confirm the booking advance. Check its status before trying again.",
+      });
+    }
+  };
+}
+
+export const mobileRefundStatus: RequestHandler = async (req, res) => {
+  try {
+    const input = z.object({ invoiceId: visitId }).strict().safeParse(req.body);
+    if (!input.success) {
+      res.sendStatus(400);
+      return;
+    }
+    const row = await Invoice.findOne({
+      _id: input.data.invoiceId,
+      patient: req.user!.id,
+    }).select("paymentHistory");
+    if (!row) {
+      res.sendStatus(404);
+      return;
+    }
+    const recent = new Map<string, { amount: number; orderId: string }>();
+    for (const payment of row.paymentHistory ?? []) {
+      if (
+        payment.source === "RAZORPAY" &&
+        payment.paymentId &&
+        payment.orderId
+      ) {
+        recent.set(payment.paymentId, {
+          amount: payment.amount,
+          orderId: payment.orderId,
+        });
+      }
+    }
+    const entries = [...recent].slice(-5);
+    let totalRefunded = 0;
+    if (entries.length) {
+      const provider = getRazorpayClient();
+      const amounts = await Promise.all(
+        entries.map(async ([id, record]) => {
+          const payment = await provider.payments.fetch(id);
+          const refunded = Number(payment.amount_refunded ?? 0);
+          if (
+            payment.id !== id ||
+            payment.order_id !== record.orderId ||
+            payment.currency !== "INR" ||
+            Number(payment.amount) !== rupeesToPaise(record.amount) ||
+            !Number.isSafeInteger(refunded) ||
+            refunded < 0 ||
+            refunded > Number(payment.amount)
+          ) {
+            throw new AppError("Payment could not be matched", 409);
+          }
+          return refunded;
+        }),
+      );
+      totalRefunded = amounts.reduce((total, amount) => total + amount, 0);
+    }
+    res.json({
+      success: true,
+      totalRefunded,
+      checked: entries.length,
+      truncated: recent.size > entries.length,
+    });
+  } catch (error) {
+    res
+      .status(error instanceof AppError ? error.statusCode : 502)
+      .json({ success: false, message: "Could not confirm refund status." });
   }
 };

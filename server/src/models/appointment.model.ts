@@ -33,6 +33,10 @@ export enum AppointmentSource {
 
 export interface IAppointment extends Document {
   change?: { key: string; date?: string; state: "WAITING" | "DECLINED" };
+  patientReadThrough?: Date;
+  nativeOnline?: boolean;
+  advanceCapturedAt?: Date;
+  advancePaymentMethod?: "UPI" | "CARD";
   bookingKey?: string;
   bookingFingerprint?: string;
   invoicePending?: boolean;
@@ -70,6 +74,14 @@ const appointmentSchema = new Schema<IAppointment>(
         { key: String, date: String, state: String },
         { _id: false },
       ),
+      select: false,
+    },
+    patientReadThrough: { type: Date, select: false },
+    nativeOnline: { type: Boolean },
+    advanceCapturedAt: { type: Date, select: false },
+    advancePaymentMethod: {
+      type: String,
+      enum: ["UPI", "CARD"],
       select: false,
     },
     bookingKey: { type: String, select: false },
@@ -163,6 +175,27 @@ appointmentSchema.index(
 appointmentSchema.index(
   { "change.state": 1, date: 1 },
   { partialFilterExpression: { "change.state": "WAITING" } },
+);
+appointmentSchema.index(
+  { patient: 1, nativeOnline: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      nativeOnline: true,
+      paymentStatus: "PENDING_ONLINE",
+      status: "PENDING",
+    },
+  },
+);
+appointmentSchema.index(
+  { createdAt: 1 },
+  {
+    partialFilterExpression: {
+      nativeOnline: true,
+      paymentStatus: "PENDING_ONLINE",
+      status: "PENDING",
+    },
+  },
 );
 export const Appointment = mongoose.model<IAppointment>(
   "Appointment",

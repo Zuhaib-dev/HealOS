@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from "react";
-import { Linking, Platform, StyleSheet, View, Text } from "react-native";
+import { Image, Linking, Platform, StyleSheet, View, Text } from "react-native";
 import Constants, { ExecutionEnvironment } from "expo-constants";
 import type {
   ChangeResponse,
@@ -64,7 +64,7 @@ export async function clearReminder() {
   const n = await import("expo-notifications");
   await n.cancelScheduledNotificationAsync(reminder);
 }
-async function permit() {
+export async function permitNotifications() {
   const n = await import("expo-notifications");
   if (Platform.OS === "android")
     await n.setNotificationChannelAsync("updates", {
@@ -92,10 +92,44 @@ export function VisitTools({
   const [changes, setChanges] = useState<ChangeResponse>();
   const [date, setDate] = useState("");
   const [text, setText] = useState("");
+  const [photo, setPhoto] = useState<{ uri: string; type: string }>();
+  function selectPhoto() {
+    void run(async () => {
+      const picker = await import("expo-document-picker");
+      const choice = await session.withPrivatePicker(() =>
+        picker.getDocumentAsync({
+          type: ["image/jpeg", "image/png"],
+          copyToCacheDirectory: false,
+        }),
+      );
+      if (choice.canceled || !active.current) return;
+      const file = choice.assets[0];
+      if (
+        !file?.uri.startsWith("content://") ||
+        !file.mimeType ||
+        !["image/jpeg", "image/png"].includes(file.mimeType) ||
+        !file.size ||
+        file.size > 3 * 1024 * 1024
+      )
+        throw Error();
+      setReport(undefined);
+      setPhoto({ uri: file.uri, type: file.mimeType });
+    }, "Choose a JPEG or PNG image under 3 MB.");
+  }
+  const [report, setReport] = useState<{ id: string; title: string }>();
+  const [reports, setReports] = useState<{ id: string; title: string }[]>();
+  function chooseReport() {
+    if (reports) {
+      setReports(undefined);
+      return;
+    }
+    void run(async () => {
+      setReports((await session.records("reports")).items);
+    }, "Couldn’t load verified reports.");
+  }
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [alerts, setAlerts] = useState<boolean>();
   const active = useRef(true);
   const working = useRef(false);
   useEffect(() => {
@@ -105,12 +139,57 @@ export function VisitTools({
     };
   }, []);
   const { id } = visit;
+  const threadOpen = Boolean(thread);
+  const lastRead = thread
+    ? [...thread.messages]
+        .reverse()
+        .find((message) => message.author === "DOCTOR")?.sent
+    : undefined;
+  useEffect(() => {
+    if (!lastRead) return;
+    void session.markRead(id, lastRead).catch(() => undefined);
+  }, [session, id, lastRead]);
+  useEffect(() => {
+    if (!threadOpen) return;
+    const controller = new AbortController();
+    let loading = false;
+    const timer = setInterval(() => {
+      if (working.current || loading) return;
+      loading = true;
+      void session
+        .thread(id, undefined, controller.signal)
+        .then((next) => {
+          if (controller.signal.aborted || working.current) return;
+          setThread((current) => {
+            if (!current) return current;
+            if (
+              (next.messages.at(-1)?.sent ?? "") <
+              (current.messages.at(-1)?.sent ?? "")
+            )
+              return current;
+            // Keep the send key so a failed callback can be retried without duplication.
+            return { ...next, key: current.key };
+          });
+        })
+        .catch((error) => {
+          if (controller.signal.aborted || !(error instanceof AuthError))
+            return;
+          if (error.status === 404) setThread(undefined);
+        })
+        .finally(() => {
+          loading = false;
+        });
+    }, 12000);
+    return () => {
+      controller.abort();
+      clearInterval(timer);
+    };
+  }, [session, id, threadOpen]);
   const [openedAt] = useState(() => Date.now());
   const when = Date.parse(visit.date + "T" + visit.timeSlot + ":00+05:30");
   const upcoming =
     when > openedAt && ["CONFIRMED", "PENDING"].includes(visit.status);
   const canChat = ["CONFIRMED", "IN_PROGRESS"].includes(visit.status);
-  const projectId = Constants.easConfig?.projectId;
   async function run(job: () => Promise<void>, failure: string) {
     if (working.current) return;
     working.current = true;
@@ -154,11 +233,16 @@ export function VisitTools({
     void run(async () => {
       const next = await session.thread(
         id,
-        send && thread ? { key: thread.key, text } : undefined,
+        send && thread
+          ? { key: thread.key, text, reportId: report?.id, photo }
+          : undefined,
       );
       setThread(next);
       if (send) {
         setText("");
+        setReport(undefined);
+        setPhoto(undefined);
+        setReports(undefined);
         void feedback("success");
       }
     }, "Couldn’t confirm messages. Refresh and check the latest messages before retrying.");
@@ -265,7 +349,57 @@ export function VisitTools({
                     {new Date(m.sent).toLocaleString()}
                   </Text>
                   <Text style={s.body}>{m.text}</Text>
+                  {m.photoKey && (
+                    <PatientPhoto
+                      session={session}
+                      id={id}
+                      photoKey={m.photoKey}
+                    />
+                  )}
+                  {m.reportId && (
+                    <Text style={s.note}>Verified report shared</Text>
+                  )}
                 </View>
+              ))}
+              <Action
+                secondary
+                label={
+                  reports ? "Close report picker" : "Attach a verified report"
+                }
+                disabled={busy}
+                onPress={chooseReport}
+              />
+              {Platform.OS === "android" && (
+                <Action
+                  secondary
+                  label={photo ? "Remove attached photo" : "Attach a photo"}
+                  disabled={busy}
+                  onPress={photo ? () => setPhoto(undefined) : selectPhoto}
+                />
+              )}
+              {report && (
+                <Action
+                  secondary
+                  label={"Remove attached report · " + report.title}
+                  disabled={busy}
+                  onPress={() => setReport(undefined)}
+                />
+              )}
+              {reports?.length === 0 && (
+                <Text style={s.note}>No verified reports available.</Text>
+              )}
+              {reports?.map((item) => (
+                <Action
+                  key={item.id}
+                  secondary
+                  label={item.title}
+                  disabled={busy}
+                  onPress={() => {
+                    setReport(item);
+                    setPhoto(undefined);
+                    setReports(undefined);
+                  }}
+                />
               ))}
               <Field
                 label="Message"
@@ -288,6 +422,9 @@ export function VisitTools({
                 onPress={() => {
                   setThread(undefined);
                   setText("");
+                  setReport(undefined);
+                  setPhoto(undefined);
+                  setReports(undefined);
                 }}
               />
             </>
@@ -309,7 +446,7 @@ export function VisitTools({
                 onPress={() =>
                   void run(async () => {
                     const version = revision;
-                    const n = await permit();
+                    const n = await permitNotifications();
                     if (version !== revision || when - Date.now() <= 3600000)
                       return;
                     await n.scheduleNotificationAsync({
@@ -342,42 +479,6 @@ export function VisitTools({
               }, "Couldn’t clear reminder.")
             }
           />
-          {projectId &&
-            Constants.executionEnvironment !==
-              ExecutionEnvironment.StoreClient && (
-              <>
-                <Text style={s.note}>
-                  Reply alerts use Expo push delivery. Alerts contain no message
-                  text.
-                </Text>
-                <Action
-                  secondary
-                  disabled={busy}
-                  label={
-                    alerts === undefined
-                      ? "Check reply alerts"
-                      : alerts
-                        ? "Disable reply alerts"
-                        : "Enable reply alerts"
-                  }
-                  onPress={() =>
-                    void run(async () => {
-                      let token: string | null | undefined;
-                      if (alerts === true) token = null;
-                      if (alerts === false) {
-                        const n = await permit();
-                        token = (await n.getExpoPushTokenAsync({ projectId }))
-                          .data;
-                      }
-                      if (!active.current) return;
-                      const result = await session.notifications(token);
-                      if (!result.available && !result.enabled) throw Error();
-                      setAlerts(result.enabled);
-                    }, "Alerts unavailable. Check permissions and clinic support.")
-                  }
-                />
-              </>
-            )}
         </View>
       )}
       {!!status && (
@@ -414,3 +515,52 @@ const s = StyleSheet.create({
   body: { fontSize: 16, lineHeight: 22, color: color.ink },
   error: { color: color.danger, fontSize: 15 },
 });
+
+function PatientPhoto({
+  session,
+  id,
+  photoKey,
+}: {
+  session: PatientSession;
+  id: string;
+  photoKey: string;
+}) {
+  const [uri, setUri] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  return (
+    <>
+      <Action
+        secondary
+        label={uri ? "Close photo" : "View photo"}
+        busy={busy}
+        onPress={() => {
+          if (uri) {
+            setUri(undefined);
+            return;
+          }
+          setBusy(true);
+          setFailed(false);
+          void session
+            .threadPhoto(id, photoKey)
+            .then(setUri)
+            .catch(() => setFailed(true))
+            .finally(() => setBusy(false));
+        }}
+      />
+      {uri && (
+        <Image
+          accessibilityLabel="Shared photo"
+          style={{ width: 200, height: 200 }}
+          resizeMode="contain"
+          source={{ uri, cache: "reload" }}
+        />
+      )}
+      {failed && (
+        <Text accessibilityRole="alert" style={s.note}>
+          Photo unavailable.
+        </Text>
+      )}
+    </>
+  );
+}

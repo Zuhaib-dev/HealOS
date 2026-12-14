@@ -9,7 +9,7 @@ export NODE_PATH="$PWD/node_modules"
 export NODE_ENV=production
 # Only load the public API and optional portal origins from the local file.
 if [ -f .env.local ]; then
-  for name in EXPO_PUBLIC_API_ORIGIN EXPO_PUBLIC_PORTAL_ORIGIN; do
+  for name in EXPO_PUBLIC_API_ORIGIN EXPO_PUBLIC_PORTAL_ORIGIN EXPO_PUBLIC_EXPO_PROJECT_ID; do
     value=$(node -e 'const k=process.argv[1];process.stdout.write(process.env[k]??require("node:util").parseEnv(require("node:fs").readFileSync(".env.local","utf8"))[k]??"")' "$name")
     if [ -n "$value" ]; then export "$name=$value"; fi
   done

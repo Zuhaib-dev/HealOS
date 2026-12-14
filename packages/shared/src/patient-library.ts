@@ -83,6 +83,18 @@ export const libraryDetail = z.discriminatedUnion("kind", [
       paid: money,
       insurance: money,
       due: money,
+      payments: z
+        .array(
+          z
+            .object({
+              amount: money,
+              method: z.enum(["CASH", "CARD", "UPI", "INSURANCE"]),
+              paidAt: z.string().datetime(),
+            })
+            .strict(),
+        )
+        .max(20)
+        .optional(),
       items: z.array(
         z.object({ description: z.string(), amount: money }).strict(),
       ),

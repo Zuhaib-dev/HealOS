@@ -125,8 +125,14 @@ export const verifyToken = async (
       const bookingAccess =
         req.baseUrl === API_PREFIX + "/appointments" &&
         ((req.method === "POST" &&
-          /^\/[a-f0-9]{24}\/mobile-call$/.test(req.path)) ||
-          (["GET", "POST"].includes(req.method) &&
+          /^\/[a-f0-9]{24}\/thread\/photos$/.test(req.path)) ||
+          (req.method === "GET" &&
+            /^\/[a-f0-9]{24}\/thread\/photos\/[a-f0-9-]{36}$/i.test(
+              req.path,
+            )) ||
+          (req.method === "POST" &&
+            /^\/[a-f0-9]{24}\/mobile-call$/.test(req.path)) ||
+          (["GET", "POST", "PUT"].includes(req.method) &&
             /^\/[a-f0-9]{24}\/thread$/.test(req.path)) ||
           (["GET", "PUT"].includes(req.method) &&
             (/^\/[a-f0-9]{24}\/change$/.test(req.path) ||
@@ -142,11 +148,16 @@ export const verifyToken = async (
         ["GET", "PUT"].includes(req.method);
       const invoiceCheckout =
         req.baseUrl === API_PREFIX + "/payment" &&
-        ((req.method === "GET" && req.path === "/mobile-invoice") ||
+        ((req.method === "GET" &&
+          ["/mobile-invoice", "/mobile-advance"].includes(req.path)) ||
           (req.method === "POST" &&
-            ["/mobile-invoice/order", "/mobile-invoice/verify"].includes(
-              req.path,
-            )));
+            [
+              "/mobile-invoice/order",
+              "/mobile-invoice/verify",
+              "/mobile-advance/order",
+              "/mobile-advance/verify",
+              "/mobile-invoice/refunds",
+            ].includes(req.path)));
       if (
         !invoiceCheckout &&
         !bookingAccess &&

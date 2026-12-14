@@ -6,6 +6,7 @@ import {
   StyleSheet,
   View,
 } from "react-native";
+import { PatientAlerts } from "./PatientAlerts";
 import { Action } from "./Form";
 import { feedback } from "./feedback";
 import { AuthError, type PatientSession } from "./session";
@@ -49,6 +50,8 @@ export function MessageVisits({
       <Text style={styles.body}>
         Select an active visit to open your conversation.
       </Text>
+      <PatientAlerts session={session} />
+
       {failed ? (
         <Text accessibilityRole="alert" style={styles.body}>
           Couldn’t load visits.
@@ -61,6 +64,7 @@ export function MessageVisits({
         visits.map((visit) => (
           <View key={visit.id} style={styles.card}>
             <Text style={styles.name}>{visit.doctor}</Text>
+            {visit.unread && <Text style={styles.body}>New reply</Text>}
             <Text style={styles.body}>
               {visit.department} · {clinicDate(visit.date)}
             </Text>

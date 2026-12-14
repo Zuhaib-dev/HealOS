@@ -1,3 +1,4 @@
+import { InvoiceCheckout, canUseNativeCheckout } from "./InvoiceCheckout";
 import { Icon } from "./Artwork";
 import { PortalAction } from "./VisitTools";
 import { feedback } from "./feedback";
@@ -135,6 +136,7 @@ export function BookVisit({
       <Text style={s.copy}>
         Choose a doctor for an in-person appointment. Pay at the clinic.
       </Text>
+      <PendingBooking session={session} open={open} />
       <PortalAction page="book" />
       {failed ? (
         <>
@@ -205,6 +207,47 @@ export function BookVisit({
   );
 }
 
+function PendingBooking({
+  session,
+  open,
+}: {
+  session: PatientSession;
+  open: (id: string) => void;
+}) {
+  const [hold, setHold] =
+    useState<Awaited<ReturnType<PatientSession["pendingAdvance"]>>>();
+  useEffect(() => {
+    if (!canUseNativeCheckout) return;
+    const controller = new AbortController();
+    void session
+      .pendingAdvance(controller.signal)
+      .then((result) => {
+        if (!controller.signal.aborted) setHold(result);
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [session]);
+  if (!hold) return null;
+  return (
+    <View style={s.clinician}>
+      <View style={s.grow}>
+        <Text style={s.name}>Booking awaiting payment</Text>
+        <Text style={s.copy}>
+          {clinicDate(hold.date)} · {clinicTime(hold.timeSlot)} IST · ₹
+          {hold.advance} advance
+        </Text>
+        <InvoiceCheckout
+          advance
+          session={session}
+          id={hold.id}
+          due={Math.round(hold.advance * 100)}
+          refresh={() => open(hold.id)}
+        />
+      </View>
+    </View>
+  );
+}
+
 function Schedule({
   backRef,
   doctor,
@@ -223,6 +266,9 @@ function Schedule({
   const { width, fontScale } = useWindowDimensions();
   const { daySize } = patientLayout(width, fontScale);
   const [offset, setOffset] = useState(0);
+  const [mode, setMode] = useState<"CASH" | "IN_PERSON" | "TELECONSULT">(
+    "CASH",
+  );
   const date = day(today, offset);
   const [offer, setOffer] = useState<Offer>();
   const [reason, setReason] = useState("");
@@ -293,6 +339,9 @@ function Schedule({
           expectedSlot: offer.nextSlot,
           expectedFee: offer.consultationFee,
           reason,
+          ...(mode !== "CASH" && offer.advance
+            ? { online: { type: mode, advance: offer.advance } }
+            : {}),
         },
         offer.key,
       );
@@ -325,6 +374,25 @@ function Schedule({
       if (alive.current) setBusy(false);
     }
   }
+  if (receipt?.paymentPending && offer?.available && offer.advance)
+    return (
+      <Page title="Booking awaiting payment">
+        <Text style={s.name}>
+          {clinicDate(receipt.date)} · {clinicTime(receipt.timeSlot)} IST
+        </Text>
+        <Text style={s.copy}>
+          Booking is confirmed after the ₹{offer.advance} test advance is
+          captured. Reopen Book a visit to resume if you leave checkout.
+        </Text>
+        <InvoiceCheckout
+          advance
+          session={session}
+          id={receipt.id}
+          due={Math.round(offer.advance * 100)}
+          refresh={() => open(receipt.id)}
+        />
+      </Page>
+    );
   if (receipt)
     return (
       <Page title="Visit booked">
@@ -434,6 +502,28 @@ function Schedule({
               clinic
             </Text>
           </View>
+          {canUseNativeCheckout && Boolean(offer.advance) && (
+            <View style={s.row}>
+              <Action
+                secondary={mode !== "CASH"}
+                disabled={busy || uncertain}
+                label="Pay at clinic"
+                onPress={() => setMode("CASH")}
+              />
+              <Action
+                secondary={mode !== "IN_PERSON"}
+                disabled={busy || uncertain}
+                label="Clinic visit · test advance"
+                onPress={() => setMode("IN_PERSON")}
+              />
+              <Action
+                secondary={mode !== "TELECONSULT"}
+                disabled={busy || uncertain}
+                label="Video visit · test advance"
+                onPress={() => setMode("TELECONSULT")}
+              />
+            </View>
+          )}
           <Field
             label="Reason for visit"
             placeholder="Brief reason only"
@@ -451,7 +541,13 @@ function Schedule({
       <ErrorText message={error} />
       {offer?.available && (
         <Action
-          label={uncertain ? "Retry same booking" : "Book and pay at clinic"}
+          label={
+            uncertain
+              ? "Retry same booking"
+              : mode !== "CASH" && offer.advance
+                ? "Reserve and review advance"
+                : "Book and pay at clinic"
+          }
           busy={busy}
           onPress={() => void submit()}
         />

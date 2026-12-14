@@ -1,5 +1,8 @@
 import { Router } from "express";
 import {
+  mobileAdvance,
+  mobileRefundStatus,
+  pendingMobileAdvance,
   createRazorpayOrder,
   verifyPayment,
 } from "../controllers/payment.controller.js";
@@ -7,17 +10,12 @@ import { verifyToken } from "../middleware/auth.middleware.js";
 
 import { z } from "zod";
 import { visitId } from "@healos/shared";
-import { envConfig } from "../config/env.js";
+import { mobileCheckoutEnabled as sandbox } from "../services/mobile-checkout-policy.js";
 import { PatientProfile, UserRole } from "../models";
 import { careLimit } from "../middleware/rate-limit.js";
 import type { RequestHandler } from "express";
 
 const router = Router();
-const sandbox = () =>
-  envConfig.NODE_ENV !== "production" &&
-  envConfig.MOBILE_CHECKOUT === "sandbox" &&
-  /^rzp_test_[A-Za-z0-9]+$/.test(envConfig.RAZORPAY_KEY_ID ?? "") &&
-  Boolean(envConfig.RAZORPAY_KEY_SECRET);
 const eligible: RequestHandler = async (req, res, next) => {
   res.set("Cache-Control", "private, no-store");
   if (
@@ -38,6 +36,37 @@ const onlySandbox: RequestHandler = (_req, res, next) => {
   }
   next();
 };
+router.get(
+  "/mobile-advance",
+  verifyToken,
+  eligible,
+  onlySandbox,
+  pendingMobileAdvance,
+);
+router.post(
+  "/mobile-advance/order",
+  verifyToken,
+  eligible,
+  onlySandbox,
+  careLimit("advance-order", 8),
+  mobileAdvance(false),
+);
+router.post(
+  "/mobile-advance/verify",
+  verifyToken,
+  eligible,
+  onlySandbox,
+  careLimit("advance-verify", 10),
+  mobileAdvance(true),
+);
+router.post(
+  "/mobile-invoice/refunds",
+  verifyToken,
+  eligible,
+  onlySandbox,
+  careLimit("refund-status", 6),
+  mobileRefundStatus,
+);
 const invoice = z.object({ invoiceId: visitId }).strict();
 const verification = invoice
   .extend({

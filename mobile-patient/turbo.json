@@ -8,6 +8,7 @@
         "EXPO_NO_TELEMETRY",
         "EXPO_OFFLINE",
         "EXPO_PUBLIC_PORTAL_ORIGIN",
+        "EXPO_PUBLIC_EXPO_PROJECT_ID",
         "EXPO_PUBLIC_API_ORIGIN"
       ]
     }

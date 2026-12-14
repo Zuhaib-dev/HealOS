@@ -12,6 +12,13 @@ export const mobileBooking = z
     reason: z.string().trim().min(3).max(300),
     expectedSlot: time,
     expectedFee: fee,
+    online: z
+      .object({
+        type: z.enum(["IN_PERSON", "TELECONSULT"]),
+        advance: fee.positive(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 export type BookingInput = z.infer<typeof mobileBooking>;
@@ -35,6 +42,7 @@ export const availabilityResponse = z.discriminatedUnion("available", [
     available: z.literal(true),
     nextSlot: time,
     consultationFee: fee,
+    advance: fee.optional(),
     slotsRemaining: z.number().int().positive(),
     key: bookingKey,
   }),
@@ -48,6 +56,7 @@ export const bookingReceipt = z.object({
     timeSlot: time,
     arrivalTime: time,
     amount: fee,
+    paymentPending: z.boolean().optional(),
   }),
 });
 export const profileResponse = z.object({
@@ -62,4 +71,20 @@ export const profileResponse = z.object({
 export type EditableProfile = z.infer<typeof profileResponse>["profile"];
 export const profileEdit = z
   .object({ version: z.string().datetime(), details: patientOnboarding })
+  .strict();
+
+export const pendingAdvance = z
+  .object({
+    success: z.literal(true),
+    hold: z
+      .object({
+        id: visitId,
+        date: z.string().date(),
+        timeSlot: time,
+        advance: fee.positive(),
+        type: z.enum(["IN_PERSON", "TELECONSULT"]),
+      })
+      .strict()
+      .nullable(),
+  })
   .strict();

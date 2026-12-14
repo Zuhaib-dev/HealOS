@@ -1,5 +1,8 @@
 import {
   API_PREFIX,
+  photoPreview,
+  refundSummary,
+  pendingAdvance,
   callAccess,
   messageVisits,
   checkoutAvailability,
@@ -76,9 +79,31 @@ export class AuthError extends Error {
   readonly verification: boolean;
 }
 
+type Checkout = (details: {
+  key: string;
+  order_id: string;
+  amount: number;
+  currency: "INR";
+}) => Promise<unknown>;
 export class PatientSession {
   private nativeCheckoutOpen = false;
 
+  private pickerOpen = false;
+  isNativePickerOpen() {
+    return this.pickerOpen;
+  }
+  async withPrivatePicker<T>(pick: () => Promise<T>) {
+    if (!this.account || this.pickerOpen) throw new AuthError(401);
+    const generation = this.generation;
+    this.pickerOpen = true;
+    try {
+      const result = await pick();
+      this.ensureCurrent(generation);
+      return result;
+    } finally {
+      this.pickerOpen = false;
+    }
+  }
   isNativeCheckoutOpen() {
     return this.nativeCheckoutOpen;
   }
@@ -117,7 +142,12 @@ export class PatientSession {
     const abort = () => controller.abort();
     signal?.addEventListener("abort", abort);
     this.pending.add(controller);
-    const timeout = setTimeout(() => controller.abort(), 15_000);
+    const multipart =
+      typeof FormData !== "undefined" && body instanceof FormData;
+    const timeout = setTimeout(
+      () => controller.abort(),
+      multipart ? 30_000 : 15_000,
+    );
     try {
       const response = await fetch(this.origin + API_PREFIX + path, {
         method,
@@ -127,10 +157,10 @@ export class PatientSession {
         headers: {
           Accept: "application/json",
           ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
-          ...(body ? { "Content-Type": "application/json" } : {}),
+          ...(body && !multipart ? { "Content-Type": "application/json" } : {}),
           ...(token ? { Authorization: "Bearer " + token } : {}),
         },
-        body: body ? JSON.stringify(body) : undefined,
+        body: multipart ? body : body ? JSON.stringify(body) : undefined,
       });
       const data =
         response.status === 204
@@ -392,17 +422,62 @@ export class PatientSession {
     ).visits;
   }
 
+  async threadPhoto(id: string, key: string, signal?: AbortSignal) {
+    const data = photoPreview.parse(
+      await this.read(
+        "/appointments/" +
+          visitId.parse(id) +
+          "/thread/photos/" +
+          messageInput.shape.key.parse(key),
+        signal,
+      ),
+    );
+    return "data:image/jpeg;base64," + data.jpeg;
+  }
+  async markRead(id: string, sent: string) {
+    await this.write(
+      "/appointments/" + visitId.parse(id) + "/thread",
+      { sent },
+      "PUT",
+    );
+  }
   async thread(
     id: string,
-    input?: { text: string; key: string },
+    input?: {
+      text: string;
+      key: string;
+      reportId?: string;
+      photo?: { uri: string; type: string };
+    },
     signal?: AbortSignal,
   ) {
     const path = "/appointments/" + visitId.parse(id) + "/thread";
-    const data = visitThread.parse(
-      input
+    let payload: unknown;
+    if (input?.photo) {
+      const { photo, ...rest } = input;
+      const message = messageInput.parse(rest);
+      if (
+        message.reportId ||
+        !photo.uri.startsWith("content://") ||
+        !["image/jpeg", "image/png"].includes(photo.type)
+      )
+        throw new AuthError(400);
+      const form = new FormData();
+      form.append("key", message.key);
+      form.append("text", message.text);
+      // React Native's multipart encoder reads only this user-selected content URI.
+      form.append("photo", {
+        uri: photo.uri,
+        type: photo.type,
+        name: "photo",
+      } as unknown as Blob);
+      payload = await this.write(path + "/photos", form, "POST");
+    } else {
+      payload = input
         ? await this.write(path, messageInput.parse(input), "POST")
-        : await this.read(path, signal),
-    );
+        : await this.read(path, signal);
+    }
+    const data = visitThread.parse(payload);
     if (data.id !== id) throw new AuthError(502);
     return data;
   }
@@ -431,26 +506,57 @@ export class PatientSession {
     ).available;
   }
 
-  async payInvoice(
+  async refundStatus(id: string) {
+    return refundSummary.parse(
+      await this.write(
+        "/payment/mobile-invoice/refunds",
+        { invoiceId: visitId.parse(id) },
+        "POST",
+      ),
+    );
+  }
+
+  async pendingAdvance(signal?: AbortSignal) {
+    if (!(await this.invoiceCheckoutAvailable(signal))) return null;
+    return pendingAdvance.parse(
+      await this.read("/payment/mobile-advance", signal),
+    ).hold;
+  }
+
+  async payInvoice(id: string, expectedAmount: number, open?: Checkout) {
+    return this.checkout("invoice", id, expectedAmount, open);
+  }
+  async payAdvance(id: string, expectedAmount: number, open?: Checkout) {
+    return this.checkout("advance", id, expectedAmount, open);
+  }
+
+  private async checkout(
+    kind: "invoice" | "advance",
     id: string,
     expectedAmount: number,
-    open?: (details: {
-      key: string;
-      order_id: string;
-      amount: number;
-      currency: "INR";
-    }) => Promise<unknown>,
+    open?: Checkout,
   ) {
     const generation = this.generation;
     if (!(await this.invoiceCheckoutAvailable())) throw new AuthError(403);
     this.ensureCurrent(generation);
-    const invoiceId = visitId.parse(id);
-    const path = "/payment/mobile-invoice";
+    const targetId = visitId.parse(id);
+    const target =
+      kind === "invoice"
+        ? { invoiceId: targetId }
+        : { appointmentId: targetId };
+    const path = "/payment/mobile-" + kind;
     const result = sandboxOrder.parse(
-      await this.write(path + "/order", { invoiceId }, "POST"),
+      await this.write(
+        path + "/order",
+        {
+          ...target,
+          ...(kind === "advance" && !open ? { checkOnly: true } : {}),
+        },
+        "POST",
+      ),
     );
     this.ensureCurrent(generation);
-    if (result.paymentApplied || !open) return;
+    if (result.paymentApplied || !open) return result.paymentApplied === true;
     if (
       !result.order ||
       !result.keyId ||
@@ -472,7 +578,8 @@ export class PatientSession {
     const details = checkoutCallback.parse(receipt);
     this.ensureCurrent(generation);
     if (details.razorpay_order_id !== result.order.id) throw new AuthError(409);
-    await this.write(path + "/verify", { invoiceId, ...details }, "POST");
+    await this.write(path + "/verify", { ...target, ...details }, "POST");
+    return true;
   }
 
   async reportPreview(id: string, signal?: AbortSignal) {

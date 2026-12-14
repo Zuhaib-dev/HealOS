@@ -2,7 +2,11 @@ import { z } from "zod";
 import { visitId } from "./patient-visits.js";
 
 export const messageInput = z
-  .object({ key: z.string().uuid(), text: z.string().trim().min(1).max(1000) })
+  .object({
+    key: z.string().uuid(),
+    text: z.string().trim().min(1).max(1000),
+    reportId: visitId.optional(),
+  })
   .strict();
 export const visitThread = z
   .object({
@@ -16,6 +20,8 @@ export const visitThread = z
             author: z.enum(["DOCTOR", "PATIENT"]),
             sent: z.string().datetime(),
             text: messageInput.shape.text,
+            reportId: visitId.optional(),
+            photoKey: z.string().uuid().optional(),
           })
           .strict(),
       )
@@ -72,6 +78,7 @@ export const sandboxOrder = z
   .object({
     success: z.literal(true),
     paymentApplied: z.boolean().optional(),
+    paymentPending: z.literal(true).optional(),
     keyId: z
       .string()
       .regex(/^rzp_test_[A-Za-z0-9]+$/)
@@ -87,7 +94,9 @@ export const sandboxOrder = z
   })
   .refine(
     (value) =>
-      Boolean(value.order && value.keyId) || value.paymentApplied === true,
+      Boolean(value.order && value.keyId) ||
+      value.paymentApplied === true ||
+      value.paymentPending === true,
   );
 
 export const messageVisits = z
@@ -99,6 +108,7 @@ export const messageVisits = z
           .object({
             id: visitId,
             doctor: z.string().min(1).max(180),
+            unread: z.boolean().optional(),
             date: z.string().date(),
             department: z.string().min(1).max(180),
           })
@@ -123,5 +133,24 @@ export const callAccess = z
           .strict(),
       )
       .max(2),
+  })
+  .strict();
+
+export const refundSummary = z
+  .object({
+    success: z.literal(true),
+    totalRefunded: z.number().int().nonnegative(),
+    checked: z.number().int().min(0).max(5),
+    truncated: z.boolean(),
+  })
+  .strict();
+
+export const photoPreview = z
+  .object({
+    success: z.literal(true),
+    jpeg: z
+      .string()
+      .max(700000)
+      .regex(/^\/9j\/[A-Za-z0-9+/]+=*$/),
   })
   .strict();

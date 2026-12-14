@@ -1,3 +1,5 @@
+import { mobileCheckoutEnabled } from "../services/mobile-checkout-policy.js";
+import { notifyPatient } from "../services/mobile-push.service.js";
 import { randomUUID } from "node:crypto";
 import { bookingKey, mobileBooking, directory } from "@healos/shared";
 import {
@@ -85,7 +87,16 @@ export const bookAppointment = async (
       await Appointment.init();
       if (await replay()) return;
     }
-    const parsed = bookAppointmentSchema.safeParse(req.body);
+    const online = mobile?.success ? mobile.data.online : undefined;
+    if (online && !mobileCheckoutEnabled()) {
+      res.sendStatus(403);
+      return;
+    }
+    const parsed = bookAppointmentSchema.safeParse(
+      online
+        ? { ...req.body, paymentMethod: "ONLINE", type: online.type }
+        : req.body,
+    );
     if (!parsed.success) {
       res.status(StatusCodes.BAD_REQUEST).json({
         success: false,
@@ -219,7 +230,10 @@ export const bookAppointment = async (
       if (
         mobile?.success &&
         (timeSlot !== mobile.data.expectedSlot ||
-          availability.consultationFee !== mobile.data.expectedFee)
+          availability.consultationFee !== mobile.data.expectedFee ||
+          (online &&
+            online.advance !==
+              Math.min(availability.advanceFee, availability.consultationFee)))
       ) {
         if (await replay()) return;
         res.sendStatus(409);
@@ -231,7 +245,12 @@ export const bookAppointment = async (
           : ApptPaymentStatus.PENDING_CASH;
 
       const apptCreated = await Appointment.create({
-        ...(identity ? { ...identity, invoicePending: true } : {}),
+        ...(identity
+          ? {
+              ...identity,
+              ...(online ? { nativeOnline: true } : { invoicePending: true }),
+            }
+          : {}),
         patient: patientId,
         doctor: doctorId,
         department,
@@ -253,6 +272,11 @@ export const bookAppointment = async (
       appointment = apptCreated;
 
       if (identity) {
+        if (online) {
+          getIO().emit("appointment_slot_reserved", { doctorId, date });
+          sendReceipt(res, apptCreated);
+          return;
+        }
         await ensureInvoice(apptCreated);
         getIO().emit("appointment_created", { appointmentId: apptCreated._id });
         sendReceipt(res, apptCreated);
@@ -428,6 +452,9 @@ export const getDoctorAvailability = async (
             nextSlot: availableSlots[0]?.start,
             slotsRemaining,
             consultationFee: availability.consultationFee,
+            advance: mobileCheckoutEnabled()
+              ? Math.min(availability.advanceFee, availability.consultationFee)
+              : undefined,
             key: randomUUID(),
           }
         : { success: true, available: false },
@@ -583,6 +610,13 @@ export const updateAppointmentStatus = async (
       return;
     }
 
+    if (
+      appointment.nativeOnline &&
+      appointment.paymentStatus === "PENDING_ONLINE"
+    ) {
+      res.sendStatus(409);
+      return;
+    }
     // IDOR Check
     if (
       req.user?.role !== UserRole.ADMIN &&
@@ -598,12 +632,18 @@ export const updateAppointmentStatus = async (
       }
     }
 
+    const previousStatus = appointment.status;
     appointment.status = parsed.data.status;
     if (parsed.data.notes) {
       appointment.notes = parsed.data.notes;
     }
 
     await appointment.save();
+    if (
+      previousStatus !== appointment.status &&
+      ["CONFIRMED", "CANCELLED"].includes(appointment.status)
+    )
+      notifyPatient(String(appointment.patient));
 
     const updated = await Appointment.findById(id)
       .populate("doctor", "name email avatarUrl")
@@ -729,11 +769,13 @@ export const cancelAppointmentByPatient = async (
       return;
     }
 
-    if (appointment.paymentMethod === ApptPaymentMethod.CASH) {
+    if (
+      appointment.nativeOnline ||
+      appointment.paymentMethod === ApptPaymentMethod.CASH
+    ) {
       res.status(StatusCodes.BAD_REQUEST).json({
         success: false,
-        message:
-          "Cash appointments cannot be self-cancelled online. Please contact the reception desk.",
+        message: "Please contact reception for changes to this appointment.",
       });
       return;
     }

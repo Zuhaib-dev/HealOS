@@ -5,6 +5,8 @@ import {
   randomBytes,
   randomUUID,
 } from "node:crypto";
+import sharp from "sharp";
+import { z } from "zod";
 import { model, Schema } from "mongoose";
 import type { RequestHandler } from "express";
 import {
@@ -16,6 +18,7 @@ import {
 } from "@healos/shared";
 import {
   Appointment,
+  DiagnosticReport,
   PatientProfile,
   ProfessionalProfile,
   User,
@@ -23,7 +26,7 @@ import {
 } from "../models";
 import { MobileSession } from "../models/mobile-session.model.js";
 import { envConfig } from "../config/env.js";
-import { mobileAllowed } from "../services/mobile-session.service.js";
+import { notifyPatient } from "../services/mobile-push.service.js";
 import { logAudit } from "../utils/audit.js";
 
 const schema = new Schema({
@@ -32,9 +35,13 @@ const schema = new Schema({
   key: { type: String, required: true },
   sent: { type: Date, required: true },
   encrypted: { type: Buffer, required: true },
+  reportId: { type: String },
+  encryptedPhoto: { type: Buffer, select: false },
+  photoDigest: { type: String },
 });
 schema.index({ room: 1, author: 1, key: 1 }, { unique: true });
 schema.index({ room: 1, sent: -1, _id: -1 });
+schema.index({ room: 1, author: 1, sent: -1 });
 export const VisitMessage = model("VisitMessage", schema);
 const digest = (input: string) =>
   createHmac("sha256", envConfig.JWT_REFRESH_SECRET)
@@ -68,6 +75,32 @@ function decrypt(data: Buffer, aad: Buffer) {
     cipher.update(data.subarray(12, -16)),
     cipher.final(),
   ]).toString();
+}
+
+let processingPhotos = 0;
+async function sanitizePhoto(data: Buffer) {
+  if (processingPhotos >= 2) return null;
+  if (!(
+    data.subarray(0, 3).toString("hex") === "ffd8ff" ||
+    data.subarray(0, 8).toString("hex") === "89504e470d0a1a0a"
+  ))
+    return null;
+  processingPhotos++;
+  try {
+    const image = await sharp(data, {
+      limitInputPixels: 16_000_000,
+      failOn: "warning",
+    })
+      .autoOrient()
+      .resize(1280, 1280, { fit: "inside", withoutEnlargement: true })
+      .jpeg({ quality: 78 })
+      .toBuffer();
+    return image.length <= 512 * 1024 ? image.toString("base64") : null;
+  } catch {
+    return null;
+  } finally {
+    processingPhotos--;
+  }
 }
 
 export const thread: RequestHandler = async (req, res) => {
@@ -113,28 +146,136 @@ export const thread: RequestHandler = async (req, res) => {
       return await finish(404);
     const room = [id, visit.patient, visit.doctor].join("/");
     const author = doctor ? "DOCTOR" : "PATIENT";
-    const aad = (row: { author: string; key: string; sent: Date }) =>
+    const aad = (row: {
+      author: string;
+      key: string;
+      sent: Date;
+      reportId?: string | null;
+    }) =>
       Buffer.from(
-        [room, row.author, row.key, row.sent.toISOString()].join("/"),
+        [
+          room,
+          row.author,
+          row.key,
+          row.sent.toISOString(),
+          ...(row.reportId ? [row.reportId] : []),
+        ].join("/"),
       );
+    if (req.params.photoKey) {
+      const input = messageInput.shape.key.safeParse(req.params.photoKey);
+      if (!input.success) return await finish(404);
+      const photo = await VisitMessage.findOne({
+        room,
+        author: "PATIENT",
+        key: input.data,
+        photoDigest: { $exists: true },
+      }).select("+encryptedPhoto");
+      if (!photo?.encryptedPhoto) return await finish(404);
+      const jpeg = decrypt(
+        photo.encryptedPhoto,
+        Buffer.concat([aad(photo), Buffer.from("/photo")]),
+      );
+      return await finish(200, { success: true, jpeg });
+    }
+    if (req.params.reportId) {
+      const reportId = visitId.safeParse(req.params.reportId);
+      if (
+        !reportId.success ||
+        !(await VisitMessage.exists({
+          room,
+          author: "PATIENT",
+          reportId: reportId.data,
+        }))
+      )
+        return await finish(404);
+      const report = await DiagnosticReport.findOne({
+        _id: reportId.data,
+        patient: visit.patient,
+        state: "verified",
+      })
+        .select(
+          "title findings structuredResults.analyteName structuredResults.value structuredResults.unit",
+        )
+        .lean();
+      if (!report) return await finish(404);
+      return await finish(200, {
+        success: true,
+        title: report.title?.slice(0, 180) || "Verified report",
+        findings: report.findings?.slice(0, 4000),
+        results:
+          report.structuredResults?.slice(0, 50).map((result) => ({
+            name: result.analyteName,
+            value: result.value,
+            unit: result.unit,
+          })) ?? [],
+      });
+    }
+    if (req.method === "PUT") {
+      const input = z
+        .object({ sent: z.string().datetime() })
+        .strict()
+        .safeParse(req.body);
+      if (doctor || !input.success) return await finish(400);
+      const seen = new Date(input.data.sent);
+      if (!(await VisitMessage.exists({ room, author: "DOCTOR", sent: seen })))
+        return await finish(404);
+      await Appointment.updateOne(
+        { _id: id, patient: user.id, doctor: visit.doctor },
+        { $max: { patientReadThrough: seen } },
+        { timestamps: false },
+      );
+      return await finish(200, { success: true });
+    }
     if (req.method === "POST") {
       const input = messageInput.safeParse(req.body);
       if (!input.success) return await finish(400);
-      const { key, text } = input.data;
+      const { key, text, reportId } = input.data;
+      if (req.file && (doctor || reportId)) return await finish(400);
+      const jpeg = req.file ? await sanitizePhoto(req.file.buffer) : undefined;
+      if (req.file && !jpeg) return await finish(422);
+      const photoDigest = jpeg
+        ? digest("visit-photo:" + room + ":" + jpeg)
+        : undefined;
+      if (
+        reportId &&
+        (doctor ||
+          !(await DiagnosticReport.exists({
+            _id: reportId,
+            patient: visit.patient,
+            state: "verified",
+          })))
+      )
+        return await finish(404);
       const filter = { room, author, key };
       const sent = new Date();
-      const encrypted = encrypt(text, aad({ ...filter, sent }));
+      const rowAAD = aad({ ...filter, sent, reportId });
+      const encrypted = encrypt(text, rowAAD);
+      const encryptedPhoto = jpeg
+        ? encrypt(jpeg, Buffer.concat([rowAAD, Buffer.from("/photo")]))
+        : undefined;
       const inserted = await VisitMessage.updateOne(
         filter,
-        { $setOnInsert: { sent, encrypted } },
+        {
+          $setOnInsert: {
+            sent,
+            encrypted,
+            reportId,
+            photoDigest,
+            encryptedPhoto,
+          },
+        },
         { upsert: true },
       );
       if (!inserted.upsertedCount) {
         const old = await VisitMessage.findOne(filter);
-        if (!old || decrypt(old.encrypted, aad(old)) !== text)
+        if (
+          !old ||
+          old.reportId !== reportId ||
+          old.photoDigest !== photoDigest ||
+          decrypt(old.encrypted, aad(old)) !== text
+        )
           return await finish(409);
-      } else if (doctor && envConfig.MOBILE_PUSH === "on")
-        void notify(String(visit.patient)).catch(() => undefined);
+      } else if (doctor) notifyPatient(String(visit.patient));
     }
     const rows = await VisitMessage.find({ room })
       .sort({ sent: -1, _id: -1 })
@@ -149,6 +290,8 @@ export const thread: RequestHandler = async (req, res) => {
           author: row.author,
           sent: row.sent.toISOString(),
           text: decrypt(row.encrypted, aad(row)),
+          reportId: row.reportId ?? undefined,
+          photoKey: row.photoDigest ? row.key : undefined,
         })),
       }),
     );
@@ -196,39 +339,6 @@ export const notifications: RequestHandler = async (req, res) => {
     res.sendStatus(503);
   }
 };
-async function notify(patient: string) {
-  if (!mobileAllowed(patient)) return;
-  const user = await User.findOne({
-    _id: patient,
-    role: UserRole.PATIENT,
-    isEmailVerified: true,
-  }).select("tokenVersion");
-  if (!user) return;
-  const sessions = await MobileSession.find({
-    user: patient,
-    role: UserRole.PATIENT,
-    tokenVersion: user.tokenVersion ?? 0,
-    expiresAt: { $gt: new Date() },
-    pushToken: { $exists: true },
-  })
-    .select("+pushToken")
-    .limit(10);
-  if (!sessions.length) return;
-  await fetch("https://exp.host/--/api/v2/push/send", {
-    method: "POST",
-    redirect: "error",
-    signal: AbortSignal.timeout(5000),
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(
-      sessions.map((s) => ({
-        to: s.pushToken,
-        body: "Open HealOS to check for updates.",
-        ttl: 900,
-      })),
-    ),
-  });
-}
-
 export const listMessageVisits: RequestHandler = async (req, res) => {
   if (!secret) {
     res.sendStatus(503);
@@ -249,7 +359,7 @@ export const listMessageVisits: RequestHandler = async (req, res) => {
       paymentStatus: { $ne: "PENDING_ONLINE" },
     })
       .sort({ date: -1, timeSlot: -1 })
-      .select("_id doctor date department")
+      .select("_id doctor date department +patientReadThrough")
       .limit(20)
       .lean();
     const ids = rows.map((row) => row.doctor);
@@ -269,19 +379,30 @@ export const listMessageVisits: RequestHandler = async (req, res) => {
     const names = new Map(
       doctors.map((doctor) => [String(doctor._id), doctor.name]),
     );
-    const visits = rows.flatMap((row) => {
-      const name = names.get(String(row.doctor))?.trim().slice(0, 180);
-      return name
-        ? [
-            {
-              id: String(row._id),
-              doctor: name,
-              date: row.date,
-              department: row.department.slice(0, 180),
-            },
-          ]
-        : [];
-    });
+    const visits = (
+      await Promise.all(
+        rows.map(async (row) => {
+          const name = names.get(String(row.doctor))?.trim().slice(0, 180);
+          return name
+            ? [
+                {
+                  id: String(row._id),
+                  doctor: name,
+                  date: row.date,
+                  department: row.department.slice(0, 180),
+                  unread: Boolean(
+                    await VisitMessage.exists({
+                      room: [row._id, user.id, row.doctor].join("/"),
+                      author: "DOCTOR",
+                      sent: { $gt: row.patientReadThrough ?? new Date(0) },
+                    }),
+                  ),
+                },
+              ]
+            : [];
+        }),
+      )
+    ).flat();
     await logAudit(
       digest("actor:" + user.id),
       "Visit messaging list 200",

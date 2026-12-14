@@ -127,7 +127,7 @@ export function Visits({
         covered={covered}
       />
     );
-  if (covered)
+  if (covered && !session.isNativePickerOpen())
     return (
       <View style={s.cover}>
         <HealOSMark />

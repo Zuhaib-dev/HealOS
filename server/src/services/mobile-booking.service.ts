@@ -5,6 +5,7 @@ import {
   Appointment,
   Invoice,
   InvoiceStatus,
+  InvoicePaymentMethod,
   type IAppointment,
 } from "../models";
 import { envConfig } from "../config/env.js";
@@ -24,6 +25,13 @@ export function bookingIdentity(key: string, input: BookingInput) {
 // appointment itself holds the durable work item. Replays and the worker use
 // the same invoice id and never overwrite a previously issued or paid bill.
 export async function ensureInvoice(row: IAppointment) {
+  const captured =
+    row.nativeOnline &&
+    row.razorpayOrderId &&
+    row.razorpayPaymentId &&
+    row.advanceCapturedAt &&
+    row.paidAmount &&
+    row.advancePaymentMethod;
   await Invoice.updateOne(
     { _id: row._id, appointment: row._id, patient: row.patient },
     {
@@ -34,7 +42,31 @@ export async function ensureInvoice(row: IAppointment) {
         status:
           row.status === "CANCELLED"
             ? InvoiceStatus.CANCELLED
-            : InvoiceStatus.PENDING,
+            : captured
+              ? row.paidAmount! >= row.amount
+                ? InvoiceStatus.PAID
+                : InvoiceStatus.PARTIAL
+              : InvoiceStatus.PENDING,
+        ...(captured
+          ? {
+              paidAmount: row.paidAmount,
+              paymentMethod: row.advancePaymentMethod,
+              paidAt: row.advanceCapturedAt,
+              paymentHistory: [
+                {
+                  amount: row.paidAmount,
+                  method:
+                    row.advancePaymentMethod === InvoicePaymentMethod.UPI
+                      ? InvoicePaymentMethod.UPI
+                      : InvoicePaymentMethod.CARD,
+                  source: "RAZORPAY",
+                  orderId: row.razorpayOrderId,
+                  paymentId: row.razorpayPaymentId,
+                  paidAt: row.advanceCapturedAt,
+                },
+              ],
+            }
+          : {}),
         payer: "self",
         createdAt: row.createdAt,
         updatedAt: row.createdAt,
@@ -50,7 +82,18 @@ export async function ensureInvoice(row: IAppointment) {
 }
 
 export async function reconcileBookings() {
+  await Appointment.updateMany(
+    {
+      nativeOnline: true,
+      paymentStatus: "PENDING_ONLINE",
+      status: "PENDING",
+      razorpayOrderId: { $exists: false },
+      createdAt: { $lt: new Date(Date.now() - 15 * 60000) },
+    },
+    { $set: { status: "CANCELLED" } },
+  );
   const rows = await Appointment.find({ invoicePending: true })
+    .select("+advanceCapturedAt +advancePaymentMethod")
     .sort({ updatedAt: 1 })
     .limit(50);
   for (const row of rows) {
@@ -88,6 +131,9 @@ export function sendReceipt(res: Response, row: IAppointment) {
         timeSlot: row.timeSlot,
         arrivalTime: row.arrivalTime,
         amount: row.amount,
+        paymentPending: row.nativeOnline
+          ? row.paymentStatus === "PENDING_ONLINE"
+          : undefined,
       },
     }),
   );
@@ -100,12 +146,18 @@ export async function replayBooking(
   const row = await Appointment.findOne({
     patient,
     bookingKey: identity.bookingKey,
-  }).select("+bookingFingerprint +invoicePending");
+  }).select(
+    "+bookingFingerprint +invoicePending +advanceCapturedAt +advancePaymentMethod",
+  );
   if (!row) return false;
   if (row.bookingFingerprint !== identity.bookingFingerprint) {
     res
       .status(409)
       .json({ success: false, message: "Booking request changed." });
+    return true;
+  }
+  if (row.nativeOnline && row.status === "CANCELLED") {
+    res.sendStatus(409);
     return true;
   }
   if (row.invoicePending) await ensureInvoice(row);

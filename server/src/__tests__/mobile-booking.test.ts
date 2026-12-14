@@ -1,3 +1,4 @@
+import { envConfig } from "../config/env";
 import { randomUUID } from "node:crypto";
 import request from "supertest";
 import app from "../app";
@@ -11,6 +12,16 @@ import {
 } from "../models";
 import { startSession } from "../services/mobile-session.service";
 import { reconcileBookings } from "../services/mobile-booking.service";
+
+const orders = {
+  create: jest.fn(),
+  fetch: jest.fn(),
+  fetchPayments: jest.fn(),
+};
+const payments = { fetch: jest.fn() };
+jest.mock("razorpay", () =>
+  jest.fn().mockImplementation(() => ({ orders, payments })),
+);
 
 const base = "/api/v1/appointments";
 const profile = "/api/v1/patient/mobile-profile";
@@ -176,4 +187,98 @@ it("keeps replay keys scoped to the patient and denies unfinished signups", asyn
     .get(profile)
     .auth(pending.token, { type: "bearer" })
     .expect(403);
+});
+
+it("recovers a captured advance once and creates the remaining balance only after capture", async () => {
+  const { get, save, body, token } = await fixture();
+  const old = envConfig.MOBILE_CHECKOUT,
+    keyId = envConfig.RAZORPAY_KEY_ID,
+    secret = envConfig.RAZORPAY_KEY_SECRET;
+  const paymentBase = "/api/v1/payment/mobile-advance";
+  const reserve = (key: string, advance: number) =>
+    save(key, { ...body, online: { type: "TELECONSULT", advance } });
+  try {
+    await reserve(randomUUID(), 20).expect(403);
+    envConfig.MOBILE_CHECKOUT = "sandbox";
+    envConfig.RAZORPAY_KEY_ID = "rzp_test_Synthetic";
+    envConfig.RAZORPAY_KEY_SECRET = "synthetic";
+    await reserve(randomUUID(), 1).expect(409);
+    const key = randomUUID();
+    const booked = await reserve(key, 20).expect(201);
+    const { id } = booked.body.appointment;
+    expect(booked.body.appointment.paymentPending).toBe(true);
+    await reserve(key, 20).expect(201);
+    expect((await get(paymentBase).expect(200)).body.hold.id).toBe(id);
+    expect(await Invoice.countDocuments()).toBe(0);
+    const checkout = (checkOnly = false) =>
+      request(app)
+        .post(paymentBase + "/order")
+        .auth(token, { type: "bearer" })
+        .send(
+          checkOnly
+            ? { appointmentId: id, checkOnly: true }
+            : { appointmentId: id },
+        );
+    const order = {
+      id: "order_Synthetic",
+      amount: 2000,
+      amount_paid: 0,
+      currency: "INR",
+      status: "created",
+    };
+    orders.create.mockResolvedValueOnce(order);
+    orders.fetch.mockResolvedValue(order);
+    orders.fetchPayments.mockResolvedValue({ items: [] });
+    expect((await checkout(true).expect(200)).body.paymentPending).toBe(true);
+    expect(orders.create).not.toHaveBeenCalled();
+    expect((await checkout().expect(200)).body.order.id).toBe(order.id);
+    const payment = {
+      id: "pay_Synthetic",
+      order_id: order.id,
+      currency: "INR",
+      amount: 2000,
+      captured: true,
+      status: "captured",
+      method: "upi",
+      created_at: 1700000000,
+    };
+    orders.fetch.mockResolvedValue({
+      ...order,
+      amount_paid: 2000,
+      status: "paid",
+    });
+    orders.fetchPayments.mockResolvedValue({ items: [payment] });
+    payments.fetch
+      .mockResolvedValueOnce({ ...payment, amount_refunded: 100 })
+      .mockResolvedValue(payment);
+    await checkout(true).expect(409);
+    expect(await Invoice.countDocuments()).toBe(0);
+    const recovered = await Promise.all([checkout(true), checkout(true)]);
+    expect(
+      recovered.filter((result) => result.status === 200).length,
+    ).toBeGreaterThan(0);
+    await checkout(true).expect(200);
+    expect((await Appointment.findById(id))!.status).toBe("CONFIRMED");
+    expect((await Invoice.findById(id))!.paymentHistory).toHaveLength(1);
+    expect((await Invoice.findById(id))!.paidAmount).toBe(20);
+    expect((await get(paymentBase).expect(200)).body.hold).toBeNull();
+    expect(orders.create).toHaveBeenCalledTimes(1);
+    payments.fetch.mockResolvedValueOnce({ ...payment, amount_refunded: 500 });
+    const refund = await request(app)
+      .post("/api/v1/payment/mobile-invoice/refunds")
+      .auth(token, { type: "bearer" })
+      .send({ invoiceId: id })
+      .expect(200);
+    expect(refund.body).toEqual({
+      success: true,
+      totalRefunded: 500,
+      checked: 1,
+      truncated: false,
+    });
+    expect(refund.text).not.toContain(payment.id);
+  } finally {
+    envConfig.MOBILE_CHECKOUT = old;
+    envConfig.RAZORPAY_KEY_ID = keyId;
+    envConfig.RAZORPAY_KEY_SECRET = secret;
+  }
 });

@@ -209,6 +209,7 @@ function PatientApp() {
           authenticated &&
           !working.current &&
           !session.isNativeCheckoutOpen() &&
+          !session.isNativePickerOpen() &&
           session.lock()
         ) {
           operation.current++;

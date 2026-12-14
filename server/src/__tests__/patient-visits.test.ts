@@ -1,4 +1,5 @@
 import request from "supertest";
+import sharp from "sharp";
 import { Types } from "mongoose";
 import { AuditLog } from "../models/audit-log.model";
 import app from "../app";
@@ -6,6 +7,7 @@ import { envConfig } from "../config/env";
 import { VisitMessage } from "../controllers/visit-thread.controller";
 import {
   Appointment,
+  DiagnosticReport,
   Invoice,
   DoctorAvailability,
   ProfessionalProfile,
@@ -287,6 +289,23 @@ it("encrypts messages, scopes participants, deduplicates and honors opt-out", as
     await send(a.token, settings, { token: null }, "put").expect(200);
     const after = (await read(a.token, path)).body;
     expect(after.messages[1].author).toBe("DOCTOR");
+    expect(
+      (await read(a.token, api + "message-visits").expect(200)).body.visits[0]
+        .unread,
+    ).toBe(true);
+    await send(
+      other.token,
+      path,
+      { sent: after.messages[1].sent },
+      "put",
+    ).expect(404);
+    await send(a.token, path, { sent: after.messages[1].sent }, "put").expect(
+      200,
+    );
+    expect(
+      (await read(a.token, api + "message-visits").expect(200)).body.visits[0]
+        .unread,
+    ).toBe(false);
     await send(doctor.token, path, {
       key: after.key,
       text: "another reply",
@@ -363,4 +382,77 @@ it("checks reception authority, request freshness and invoice state before chang
   expect((await Appointment.findById(row.id))!.status).toBe("CANCELLED");
   expect((await Invoice.findById(bill.id))!.status).toBe("CANCELLED");
   await approve(cancel.key).expect(409);
+});
+
+it("shares only verified reports and resized photos with the assigned doctor", async () => {
+  const a = await patient(),
+    other = await patient(),
+    doctor = await staff(UserRole.DOCTOR),
+    unassigned = await staff(UserRole.DOCTOR);
+  const row = await Appointment.create(booking(a.id, { doctor: doctor.id }));
+  const thread = api + row.id + "/thread";
+  const report = await DiagnosticReport.create({
+    patient: a.id,
+    title: "Synthetic report",
+    findings: "Example finding",
+    state: "verified",
+  });
+  const foreign = await DiagnosticReport.create({
+    patient: other.id,
+    title: "Different patient",
+    state: "verified",
+  });
+  const { key } = (await read(a.token, thread).expect(200)).body;
+  const reportPath = thread + "/reports/" + report.id;
+  await read(doctor.token, reportPath).expect(404);
+  await send(a.token, thread, {
+    key,
+    text: "My report",
+    reportId: foreign.id,
+  }).expect(404);
+  await send(a.token, thread, {
+    key,
+    text: "My report",
+    reportId: report.id,
+  }).expect(200);
+  expect((await read(doctor.token, reportPath).expect(200)).body.findings).toBe(
+    "Example finding",
+  );
+  await read(unassigned.token, reportPath).expect(404);
+  await DiagnosticReport.updateOne(
+    { _id: report.id },
+    { state: "quarantined" },
+  );
+  await read(doctor.token, reportPath).expect(404);
+  const photoKey = (await read(a.token, thread).expect(200)).body.key;
+  const file = await sharp({
+    create: { width: 12, height: 12, channels: 3, background: "#eeeeee" },
+  })
+    .png()
+    .toBuffer();
+  const upload = (token: string, data: Buffer) =>
+    request(app)
+      .post(thread + "/photos")
+      .auth(token, { type: "bearer" })
+      .field("key", photoKey)
+      .field("text", "Synthetic photo")
+      .attach("photo", data, {
+        filename: "private.png",
+        contentType: "image/png",
+      });
+  await upload(other.token, file).expect(404);
+  await upload(a.token, Buffer.from("not an image")).expect(422);
+  const photo = await upload(a.token, file).expect(200);
+  expect(photo.body.messages.at(-1).photoKey).toBe(photoKey);
+  expect(photo.text).not.toContain("private.png");
+  await upload(a.token, file).expect(200);
+  expect(await VisitMessage.countDocuments({ key: photoKey })).toBe(1);
+  const photoPath = thread + "/photos/" + photoKey;
+  expect((await read(doctor.token, photoPath).expect(200)).body.jpeg).toMatch(
+    /^\/9j\//,
+  );
+  await read(a.token, photoPath).expect(200);
+  await read(unassigned.token, photoPath).expect(404);
+  await Appointment.updateOne({ _id: row.id }, { status: "COMPLETED" });
+  await read(doctor.token, photoPath).expect(404);
 });

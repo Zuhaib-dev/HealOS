@@ -317,6 +317,28 @@ function Details({
           <Field name="Insurance coverage" value={rupees(r.insurance)} />
           <Field name="Paid" value={rupees(r.paid)} />
           <Text style={s.title}>Balance due {rupees(r.due)}</Text>
+          {!!r.payments?.length && (
+            <RefundDetails id={r.id} session={access.session} />
+          )}
+          {!!r.payments?.length && (
+            <>
+              <View style={s.rule} />
+              <Text style={s.title}>Recent payments</Text>
+              {r.payments.map((payment, i) => (
+                <Field
+                  key={i}
+                  name={
+                    payment.method +
+                    " · " +
+                    new Date(payment.paidAt).toLocaleDateString("en-IN", {
+                      timeZone: "Asia/Kolkata",
+                    })
+                  }
+                  value={rupees(payment.amount)}
+                />
+              ))}
+            </>
+          )}
           {r.due > 0 && r.status !== "CANCELLED" && (
             <>
               <InvoiceCheckout
@@ -332,15 +354,77 @@ function Details({
       );
   }
 }
+function RefundDetails({
+  id,
+  session,
+}: {
+  id: string;
+  session: PatientSession;
+}) {
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    void session
+      .invoiceCheckoutAvailable(controller.signal)
+      .then((value) => {
+        if (!controller.signal.aborted) setShown(value);
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [session]);
+  if (!shown) return null;
+  return (
+    <View style={s.stack}>
+      <Action
+        secondary
+        busy={busy}
+        label="Check test refund status"
+        onPress={() => {
+          setBusy(true);
+          setMessage("");
+          void session
+            .refundStatus(id)
+            .then((result) =>
+              setMessage(
+                result.checked
+                  ? rupees(result.totalRefunded) +
+                      " refunded across " +
+                      result.checked +
+                      " recent online payments. Contact reception for assistance."
+                  : "No provider payments recorded.",
+              ),
+            )
+            .catch(() =>
+              setMessage(
+                "We couldn’t confirm refund status. Check again shortly.",
+              ),
+            )
+            .finally(() => setBusy(false));
+        }}
+      />
+      {!!message && (
+        <Text style={s.note} accessibilityLiveRegion="polite">
+          {message}
+        </Text>
+      )}
+    </View>
+  );
+}
+
 function Preview({ session, expire, id }: Access & { id: string }) {
   const [show, toggle] = useState(false);
   const [uri, setUri] = useState<string>();
   const [page, setPage] = useState(1);
+  const [zoom, setZoom] = useState(false);
+  const { width } = useWindowDimensions();
   const [count, setCount] = useState(1);
   function move(to: number) {
     setUri(undefined);
     fail(false);
     setPage(to);
+    setZoom(false);
   }
   const [failed, fail] = useState(false);
   useEffect(() => {
@@ -402,13 +486,30 @@ function Preview({ session, expire, id }: Access & { id: string }) {
             <Text style={s.note}>
               Reduced-size preview. Refer to the original for clinical use.
             </Text>
-            <Image
-              accessibilityLabel="Report preview"
-              source={{ uri, cache: "reload" }}
-              resizeMode="contain"
-              style={s.image}
-              onError={() => fail(true)}
+            <Action
+              secondary
+              label={zoom ? "Fit to screen" : "Enlarge page"}
+              onPress={() => setZoom(!zoom)}
             />
+            <ScrollView
+              horizontal={zoom}
+              scrollEnabled={zoom}
+              nestedScrollEnabled
+            >
+              <Image
+                accessibilityLabel="Report preview"
+                source={{ uri, cache: "reload" }}
+                resizeMode="contain"
+                style={[
+                  s.image,
+                  {
+                    width: Math.max(220, width - 40) * (zoom ? 1.8 : 1),
+                    height: zoom ? 680 : 360,
+                  },
+                ]}
+                onError={() => fail(true)}
+              />
+            </ScrollView>
           </>
         ) : (
           <ActivityIndicator />

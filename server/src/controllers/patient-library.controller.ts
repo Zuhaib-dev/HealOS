@@ -235,6 +235,9 @@ async function records(
               "linked.paidAmount": 1,
               "items.description": 1,
               "items.amount": 1,
+              "paymentHistory.amount": 1,
+              "paymentHistory.method": 1,
+              "paymentHistory.paidAt": 1,
             }
           : { createdAt: 1, status: 1 },
       },
@@ -259,6 +262,16 @@ async function records(
         paid,
         due:
           r.status === "CANCELLED" ? 0 : Math.max(0, total - insurance - paid),
+        payments: r.paymentHistory?.length
+          ? r.paymentHistory
+              .slice(-20)
+              .reverse()
+              .map((payment) => ({
+                amount: paise(payment.amount),
+                method: payment.method,
+                paidAt: payment.paidAt.toISOString(),
+              }))
+          : undefined,
         items: r.items.map((i) => ({
           description: i.description,
           amount: paise(i.amount),

@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { visitThread, type VisitThread } from "@healos/shared";
+import { photoPreview, visitThread, type VisitThread } from "@healos/shared";
 import apiClient from "@/lib/api-client";
 
 export function VisitMessages({ id }: { id: string }) {
@@ -52,6 +52,12 @@ export function VisitMessages({ id }: { id: string }) {
                   {new Date(m.sent).toLocaleString()}
                 </strong>
                 {m.text}
+                {m.photoKey && (
+                  <SharedPhoto visitId={id} photoKey={m.photoKey} />
+                )}
+                {m.reportId && (
+                  <SharedReport visitId={id} reportId={m.reportId} />
+                )}
               </p>
             ))}
           </div>
@@ -89,5 +95,108 @@ export function VisitMessages({ id }: { id: string }) {
         </div>
       )}
     </div>
+  );
+}
+
+function SharedReport({
+  visitId,
+  reportId,
+}: {
+  visitId: string;
+  reportId: string;
+}) {
+  const [report, setReport] = useState<{
+    title: string;
+    findings?: string;
+    results: { name: string; value: string; unit?: string }[];
+  }>();
+  const [status, setStatus] = useState<"loading" | "error">();
+  return (
+    <span className="block space-y-1">
+      <button
+        type="button"
+        className="font-semibold text-primary"
+        disabled={status === "loading"}
+        onClick={() => {
+          if (report) {
+            setReport(undefined);
+            return;
+          }
+          setStatus("loading");
+          void apiClient
+            .get("/appointments/" + visitId + "/thread/reports/" + reportId)
+            .then((response) => {
+              setReport(response.data);
+              setStatus(undefined);
+            })
+            .catch(() => setStatus("error"));
+        }}
+      >
+        {report ? "Close shared report" : "View shared report"}
+      </button>
+      {status === "error" && (
+        <span role="alert" className="block">
+          The report is unavailable.
+        </span>
+      )}
+      {report && (
+        <span className="block rounded border p-2">
+          <strong className="block">{report.title}</strong>
+          {report.findings && <span className="block">{report.findings}</span>}
+          {report.results.map((result, index) => (
+            <span key={index} className="block">
+              {result.name} · {result.value} {result.unit}
+            </span>
+          ))}
+        </span>
+      )}
+    </span>
+  );
+}
+
+function SharedPhoto({
+  visitId,
+  photoKey,
+}: {
+  visitId: string;
+  photoKey: string;
+}) {
+  const [uri, setUri] = useState<string>();
+  const [status, setStatus] = useState<"loading" | "error">();
+  return (
+    <span className="block space-y-1">
+      <button
+        type="button"
+        className="font-semibold text-primary"
+        disabled={status === "loading"}
+        onClick={() => {
+          if (uri) {
+            setUri(undefined);
+            return;
+          }
+          setStatus("loading");
+          void apiClient
+            .get("/appointments/" + visitId + "/thread/photos/" + photoKey)
+            .then((response) => {
+              setUri(
+                "data:image/jpeg;base64," +
+                  photoPreview.parse(response.data).jpeg,
+              );
+              setStatus(undefined);
+            })
+            .catch(() => setStatus("error"));
+        }}
+      >
+        {uri ? "Close photo" : "View shared photo"}
+      </button>
+      {status === "error" && (
+        <span role="alert" className="block">
+          Photo unavailable.
+        </span>
+      )}
+      {uri && (
+        <img className="max-w-full rounded" alt="Shared photo" src={uri} />
+      )}
+    </span>
   );
 }

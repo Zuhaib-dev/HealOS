@@ -2,7 +2,10 @@ import { Request, Response, NextFunction } from "express";
 import { API_PREFIX } from "@healos/shared";
 import jwt from "jsonwebtoken";
 import { MobileSession } from "../models/mobile-session.model.js";
-import { mobileEligible } from "../services/mobile-session.service.js";
+import {
+  mobileEligible,
+  mobileAllowed,
+} from "../services/mobile-session.service.js";
 import { StatusCodes } from "http-status-codes";
 import { envConfig } from "../config/env";
 import { User, IUser, UserRole } from "../models";
@@ -96,8 +99,18 @@ export const verifyToken = async (
           .json({ success: false, message: "Please sign in again." });
         return;
       }
+      if (!mobileAllowed(user.id)) {
+        res
+          .status(503)
+          .json({ success: false, message: "Mobile access unavailable." });
+        return;
+      }
       req.mobileSessionId = decoded.sid;
       // Only explicitly scoped patient operations are available to a mobile token.
+      const noticeRead =
+        req.method === "GET" &&
+        req.baseUrl === API_PREFIX + "/patient" &&
+        /^\/notices(?:\/[a-f0-9]{24})?$/.test(req.path);
       const libraryRead =
         req.method === "GET" &&
         req.baseUrl === API_PREFIX + "/patient" &&
@@ -122,6 +135,7 @@ export const verifyToken = async (
         !bookingAccess &&
         !profileAccess &&
         !visitRead &&
+        !noticeRead &&
         !libraryRead &&
         route !== "GET " + API_PREFIX + "/auth/me" &&
         route !== "PUT " + API_PREFIX + "/onboarding/patient-profile"

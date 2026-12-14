@@ -11,3 +11,4 @@ export * from "./patient-booking.js";
 export * from "./constants/index.js";
 export * from "./validators/index.js";
 export * from "./patient-library.js";
+export * from "./patient-notices.js";

@@ -9,7 +9,7 @@ if (process.env.NODE_ENV === "production" && process.env.SENTRY_DSN) {
     tracesSampleRate: 0,
     beforeSend(event) {
       if (
-        /\/(auth|onboarding|patient|appointments)(\/|$)/.test(
+        /\/(auth|onboarding|patient|appointments|payment|notifications|socket\.io)(\/|[?#]|$)/.test(
           event.request?.url || "",
         )
       )

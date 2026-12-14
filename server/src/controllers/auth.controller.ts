@@ -7,7 +7,11 @@ import {
   patientLogin,
   patientVerification,
 } from "@healos/shared";
-import { startSession, identity } from "../services/mobile-session.service.js";
+import {
+  startSession,
+  identity,
+  mobileAllowed,
+} from "../services/mobile-session.service.js";
 import { MobileSession } from "../models/mobile-session.model.js";
 import { StatusCodes } from "http-status-codes";
 import { User, UserRole, OTP } from "../models";
@@ -311,6 +315,12 @@ export const verifyOtp = async (req: Request, res: Response): Promise<void> => {
     }
 
     if (res.locals.patientMobile) {
+      if (!mobileAllowed(user.id)) {
+        res
+          .status(503)
+          .json({ success: false, message: "Mobile access unavailable." });
+        return;
+      }
       const session = await startSession(user);
       if (!session) {
         res
@@ -568,6 +578,12 @@ export const login = async (req: Request, res: Response): Promise<void> => {
     }
 
     if (res.locals.patientMobile) {
+      if (!mobileAllowed(user.id)) {
+        res
+          .status(503)
+          .json({ success: false, message: "Mobile access unavailable." });
+        return;
+      }
       const session = await startSession(user);
       if (!session) {
         res

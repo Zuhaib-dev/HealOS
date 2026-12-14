@@ -23,22 +23,27 @@ export function NotificationBell() {
   }, [isOpen]);
 
   useEffect(() => {
+    setNotifications([]);
+    setSelectedNotif(null);
     if (!user || !token) return;
 
+    const controller = new AbortController();
     // Fetch existing notifications
     const fetchNotifications = async () => {
       try {
         const apiUrl =
           process.env.NEXT_PUBLIC_API_URL || "http://localhost:5001/api/v1";
         const res = await fetch(`${apiUrl}/notifications`, {
+          signal: controller.signal,
           headers: { Authorization: `Bearer ${token}` },
         });
         const json = await res.json();
-        if (json.success) setNotifications(json.data);
-      } catch (err) {
-        console.error(err);
+        if (!controller.signal.aborted && json.success)
+          setNotifications(json.data);
+      } catch {
+        if (!controller.signal.aborted) setNotifications([]);
       } finally {
-        setIsLoading(false);
+        if (!controller.signal.aborted) setIsLoading(false);
       }
     };
 
@@ -47,23 +52,15 @@ export function NotificationBell() {
     // Listen to real-time broadcasts
     const socket = getSocket();
 
-    // Join the user's personal room
-    socket.emit("join:user", user.id);
-
-    // Also join their role room (useful for PATIENTS / DOCTORS / ADMIN broadcasts)
-    socket.emit("join:role", user.role);
-
-    const handleNewNotification = (notif: any) => {
-      setNotifications((prev) => [{ ...notif, isRead: false }, ...prev]);
-      toast(notif.title, {
-        description: notif.message,
-        icon: <Bell className="size-4" />,
-      });
+    const handleNewNotification = () => {
+      toast("New hospital notice", { icon: <Bell className="size-4" /> });
+      void fetchNotifications();
     };
 
     socket.on("notification:new", handleNewNotification);
 
     return () => {
+      controller.abort();
       socket.off("notification:new", handleNewNotification);
     };
   }, [user, token]);

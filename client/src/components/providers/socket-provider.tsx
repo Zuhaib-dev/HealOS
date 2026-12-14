@@ -1,45 +1,21 @@
 "use client";
-
 import { useEffect } from "react";
 import { getSocket } from "@/lib/socket";
-import { useAuthStore, UserRole } from "@/store/use-auth-store";
-import { toast } from "sonner";
-
+import { useAuthStore } from "@/store/use-auth-store";
 export function RealtimeSocketProvider({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  const { user, updateUser, isAuthenticated } = useAuthStore();
-
+  const token = useAuthStore((state) => state.token);
   useEffect(() => {
-    if (!isAuthenticated || !user) return;
-
+    if (!token) return;
     const socket = getSocket();
-
-    // Join user and role rooms
-    socket.emit("join:user", user.id);
-    socket.emit("join:role", user.role);
-
-    // Listen for realtime role updates (e.g. when Admin approves Doctor role or Patient completes onboarding)
-    const handleRoleUpdate = (data: { userId: string; newRole: UserRole }) => {
-      if (data.userId === user.id && data.newRole !== user.role) {
-        updateUser({ role: data.newRole });
-        toast.success(
-          `⚡ Your account role has been updated in real-time to ${data.newRole}!`,
-          {
-            duration: 6000,
-          },
-        );
-      }
-    };
-
-    socket.on("user:role_updated", handleRoleUpdate);
-
+    socket.connect();
     return () => {
-      socket.off("user:role_updated", handleRoleUpdate);
+      socket.disconnect();
+      socket.sendBuffer = [];
     };
-  }, [user?.id, user?.role, isAuthenticated, updateUser]);
-
+  }, [token]);
   return <>{children}</>;
 }

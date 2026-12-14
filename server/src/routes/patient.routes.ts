@@ -1,3 +1,4 @@
+import { readNotices } from "../controllers/mobile-notices.controller.js";
 import { mobileProfile } from "../controllers/mobile-profile.controller.js";
 import { Router } from "express";
 import { readVisits } from "../controllers/patient-visits.controller.js";
@@ -26,6 +27,8 @@ router.route("/mobile-profile").get(mobileProfile).put(mobileProfile);
 router.get("/library/:kind", readLibrary("list"));
 router.get("/library/:kind/:id", readLibrary("detail"));
 router.get("/library/reports/:id/preview", readLibrary("preview"));
+router.get("/notices", readNotices);
+router.get("/notices/:id", readNotices);
 router.get("/next-visit", readVisits("next"));
 router.get("/appointments", readVisits("list"));
 router.get("/appointments/:id", readVisits("detail"));

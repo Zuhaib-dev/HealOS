@@ -1,6 +1,10 @@
 # HealOS Patient Mobile
 
-This Android-first Expo and TypeScript app uses the same Express API and MongoDB accounts as the web app. Phase 1 covers registration, email verification, password sign-in and recovery, session management and patient onboarding. Phase 2 adds the next visit, upcoming appointments, history and read-only details. Phase 3 adds doctor discovery, in-person booking and profile editing. Phase 4 adds the read-only Records tab. The [roadmap](./ROADMAP.md) tracks the clinical screens and release checks.
+This Android-first Expo and TypeScript app uses the same Express API and MongoDB accounts as the web app. Phase 1 covers registration, email verification, password sign-in and recovery, session management and patient onboarding. Phase 2 adds the next visit, upcoming appointments, history and read-only details. Phase 3 adds doctor discovery, in-person booking and profile editing. Phase 4 adds the read-only Records tab. Phase 5 adds on-demand hospital notices and [pilot controls](./ROLLOUT.md). The [roadmap](./ROADMAP.md) tracks the clinical screens and release checks.
+
+## Hospital notices
+
+On Home, scroll below your next visit and tap **Check notices**. Tap a date to open the announcement. **Close notices** clears the local view. The app requests general hospital and patient announcements only. It keeps notification text out of device storage. No push service is required.
 
 ## Records
 

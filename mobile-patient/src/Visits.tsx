@@ -380,12 +380,95 @@ function VisitContent({ tab, id, open, session, exit }: ScreenProps) {
               onPress={() => void load("refresh")}
             />
           ) : null}
+          {home && <Notices session={session} exit={exit} />}
         </View>
       }
     />
   );
 }
 
+function Notices({ session, exit }: Props) {
+  const [enabled, setEnabled] = useState(false);
+  const [selected, select] = useState<string>();
+  const [rows, setRows] =
+    useState<Awaited<ReturnType<PatientSession["notices"]>>>();
+  const [detail, setDetail] =
+    useState<Awaited<ReturnType<PatientSession["notice"]>>>();
+  const [failed, fail] = useState(false);
+  useEffect(() => {
+    if (!enabled) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const task = selected
+      ? session.notice(selected, signal)
+      : session.notices(signal);
+    task
+      .then((result) => {
+        if (signal.aborted) return;
+        if (Array.isArray(result)) setRows(result);
+        else setDetail(result);
+      })
+      .catch((error) => {
+        if (signal.aborted) return;
+        if (error instanceof AuthError && [401, 403].includes(error.status))
+          exit(false, "Please sign in again.");
+        else fail(true);
+      });
+    return () => controller.abort();
+  }, [enabled, selected, session, exit]);
+  const reset = () => {
+    fail(false);
+    setDetail(undefined);
+    select(undefined);
+    setRows(undefined);
+  };
+  return (
+    <View style={s.card}>
+      <Text style={s.name}>Hospital notices</Text>
+      {!enabled ? (
+        <Text style={s.copy}>
+          Check the latest general announcements here. No phone notifications
+          will be sent.
+        </Text>
+      ) : failed ? (
+        <Text accessibilityRole="alert" style={s.error}>
+          Notice unavailable. Close and try again.
+        </Text>
+      ) : selected ? (
+        detail ? (
+          <>
+            <Text style={s.name}>{detail.title}</Text>
+            <Text style={s.copy}>{detail.message}</Text>
+          </>
+        ) : (
+          <ActivityIndicator />
+        )
+      ) : !rows ? (
+        <ActivityIndicator />
+      ) : rows.length ? (
+        rows.map((row, index) => (
+          <Action
+            secondary
+            key={row.id}
+            label={"Notice " + (index + 1) + " · " + clinicDate(row.date)}
+            onPress={() => select(row.id)}
+          />
+        ))
+      ) : (
+        <Text style={s.copy}>No announcements yet.</Text>
+      )}
+      {selected && <Action secondary label="All notices" onPress={reset} />}
+      <Action
+        secondary
+        label={enabled ? "Close notices" : "Check notices"}
+        onPress={() => {
+          reset();
+          setEnabled(!enabled);
+        }}
+      />
+    </View>
+  );
+}
 function Status({ visit }: { visit: Visit }) {
   const warm = visit.status === "PENDING" || visit.status === "CANCELLED";
   return (

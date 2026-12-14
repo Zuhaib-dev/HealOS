@@ -186,26 +186,15 @@ Unique indexes protect slot uniqueness (appointment per doctor+time+date), one c
 
 Socket.IO runs on the same HTTP server as Express (`app.ts` passes the server to `socket.ts`).
 
-**Connection security:**
+The handshake requires an approved origin and a verified web account with a current token version and role. The server derives personal and role rooms. Mobile bearer tokens are REST-only. Delivery checks each recipient against the database. Controllers request refresh hints through a restricted interface. The servicing department can also receive a paid invoice key to match its pending dialog.
 
-- JWT cookie validated on `connection` event
-- Room joins (`user:<id>`, `role:<ROLE>`) validated before acceptance
-- Clients that fail auth are disconnected immediately
-
-**Event pattern:**
-
-1. Controller completes a write → emits targeted room event
-2. Client receives event → triggers API refetch
-3. API response updates UI state
-
-> [!IMPORTANT]
-> Socket events are notification signals, not data payloads. The database is always the source of truth.
-
-**WebRTC signaling** events (`offer`, `answer`, `ice-candidate`) are relayed through the socket for teleconsultation room participants.
+The server checks assigned participants on each teleconsultation signal. Unscoped chat is disabled until a conversation membership model is available. The web client retrieves notification details through authenticated HTTP.
 
 ---
 
 ## Mobile patient sessions
+
+Production mobile access defaults to disabled. Follow the [pilot and rollback playbook](../mobile-patient/ROLLOUT.md) for the server-only access switch, allowlist, readiness check and rollback procedure.
 
 The [patient workspace guide](../mobile-patient/README.md) describes the native endpoints and local Android setup. Mobile sign-ins have their own MongoDB session record and audience. A refresh rotates its stored digest atomically. Apply the TTL indexes on `MobileSession.expiresAt` and `AuthWindow.expiresAt` in environments where automatic index creation is disabled. The API checks expiry independently of background cleanup. Existing web sign-ins retain their response shape. Onboarding a new patient returns a replacement web token when the role changes.
 

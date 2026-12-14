@@ -1,27 +1,17 @@
-import { io, Socket } from "socket.io-client";
-
-const SOCKET_URL =
+import { io, type Socket } from "socket.io-client";
+import { useAuthStore } from "@/store/use-auth-store";
+const url =
   process.env.NEXT_PUBLIC_API_URL?.replace("/api/v1", "") ||
   "http://localhost:5001";
-
-let socket: Socket | null = null;
-
-export const getSocket = (): Socket => {
+let socket: Socket | undefined;
+export function getSocket() {
   if (!socket) {
-    socket = io(SOCKET_URL, {
-      autoConnect: true,
+    socket = io(url, {
+      autoConnect: false,
       withCredentials: true,
       transports: ["websocket", "polling"],
-    });
-
-    socket.on("connect", () => {
-      console.log("⚡ Realtime socket connected to server:", socket?.id);
-    });
-
-    socket.on("disconnect", () => {
-      console.log("🔌 Realtime socket disconnected");
+      auth: (callback) => callback({ token: useAuthStore.getState().token }),
     });
   }
-
   return socket;
-};
+}

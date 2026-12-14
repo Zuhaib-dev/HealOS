@@ -31,13 +31,7 @@ export const broadcastNotification = async (req: Request, res: Response) => {
     });
 
     const io = getIO();
-    const payload = {
-      _id: notification._id,
-      title: notification.title,
-      message: notification.message,
-      targetGroup: notification.targetGroup,
-      createdAt: notification.createdAt,
-    };
+    const payload = { targetGroup: notification.targetGroup };
 
     // Emit via WebSockets
     if (targetGroup === "EVERYONE") {
@@ -73,94 +67,57 @@ export const getBroadcastHistory = async (_req: Request, res: Response) => {
   }
 };
 
-// Get notifications for a user
+// Apply the same audience to list, single-read and bulk-read operations.
+function audience(user: NonNullable<Request["user"]>) {
+  const groups = ["EVERYONE"];
+  if (user.role === "PATIENT") groups.push("PATIENTS");
+  if (user.role === "DOCTOR" || user.role === "NURSE") groups.push("DOCTORS");
+  return {
+    $or: [
+      { targetGroup: { $in: groups } },
+      { targetGroup: "SPECIFIC", targetEmail: user.email },
+    ],
+  };
+}
+
 export const getUserNotifications = async (req: Request, res: Response) => {
-  try {
-    const userId = req.user?.id;
-    const userRole = req.user?.role;
-    const userEmail = req.user?.email;
-
-    if (!userId || !userRole) {
-      throw new AppError("Unauthorized", 401);
-    }
-
-    const query: any = {
-      $or: [{ targetGroup: "EVERYONE" }],
-    };
-
-    if (userRole === "PATIENT") {
-      query.$or.push({ targetGroup: "PATIENTS" });
-    } else if (userRole === "DOCTOR" || userRole === "NURSE") {
-      query.$or.push({ targetGroup: "DOCTORS" });
-    }
-
-    if (userEmail) {
-      query.$or.push({ targetGroup: "SPECIFIC", targetEmail: userEmail });
-    }
-
-    const notifications = await Notification.find(query)
-      .sort({ createdAt: -1 })
-      .limit(50);
-
-    // Check read status
-    const mapped = notifications.map((n) => ({
-      _id: n._id,
-      title: n.title,
-      message: n.message,
-      targetGroup: n.targetGroup,
-      createdAt: n.createdAt,
-      isRead: n.readBy.includes(userId),
-    }));
-
-    res.status(200).json({ success: true, data: mapped });
-  } catch (error: any) {
-    res.status(500).json({ success: false, message: error.message });
-  }
+  const user = req.user!;
+  const notifications = await Notification.find(audience(user))
+    .sort({ createdAt: -1 })
+    .limit(50)
+    .select("title message targetGroup createdAt readBy")
+    .lean();
+  res.json({
+    success: true,
+    data: notifications.map(({ readBy = [], ...item }) => ({
+      ...item,
+      isRead: readBy.some((id) => String(id) === user.id),
+    })),
+  });
 };
 
-// Mark notification as read
 export const markAsRead = async (req: Request, res: Response) => {
-  try {
-    const { id } = req.params;
-    const userId = req.user?.id;
-
-    if (!userId) throw new AppError("Unauthorized", 401);
-
-    await Notification.findByIdAndUpdate(id, { $addToSet: { readBy: userId } });
-    res.status(200).json({ success: true });
-  } catch (error: any) {
-    res.status(500).json({ success: false, message: error.message });
+  const user = req.user!;
+  const id = String(req.params.id);
+  if (!/^[a-f0-9]{24}$/.test(id)) {
+    res.status(400).json({ success: false });
+    return;
   }
+  const result = await Notification.updateOne(
+    { ...audience(user), _id: id },
+    { $addToSet: { readBy: user._id } },
+  );
+  if (!result.matchedCount) {
+    res.status(404).json({ success: false });
+    return;
+  }
+  res.json({ success: true });
 };
 
-// Mark all notifications as read
 export const markAllAsRead = async (req: Request, res: Response) => {
-  try {
-    const userId = req.user?.id;
-    const userRole = req.user?.role;
-    const userEmail = req.user?.email;
-
-    if (!userId) throw new AppError("Unauthorized", 401);
-
-    const query: any = {
-      $or: [{ targetGroup: "EVERYONE" }],
-    };
-
-    if (userRole === "PATIENT") {
-      query.$or.push({ targetGroup: "PATIENTS" });
-    } else if (userRole === "DOCTOR" || userRole === "NURSE") {
-      query.$or.push({ targetGroup: "DOCTORS" });
-    }
-
-    if (userEmail) {
-      query.$or.push({ targetGroup: "SPECIFIC", targetEmail: userEmail });
-    }
-
-    // Update all matching notifications that haven't been read by this user
-    await Notification.updateMany(query, { $addToSet: { readBy: userId } });
-
-    res.status(200).json({ success: true });
-  } catch (error: any) {
-    res.status(500).json({ success: false, message: error.message });
-  }
+  const user = req.user!;
+  await Notification.updateMany(audience(user), {
+    $addToSet: { readBy: user._id },
+  });
+  res.json({ success: true });
 };

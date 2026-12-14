@@ -34,9 +34,10 @@ jobs:
         run: npm test --workspace @healos/mobile-patient
 
       - name: Bundle patient app for Android and iOS
-        run: npm run export --workspace @healos/mobile-patient
+        run: npm run stage:internal --workspace @healos/mobile-patient
         env:
           EXPO_NO_TELEMETRY: '1'
+          EXPO_PUBLIC_API_ORIGIN: 'https://pilot.example.test'
 
       - name: Cache MongoDB Binary
         uses: actions/cache@v4

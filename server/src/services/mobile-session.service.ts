@@ -11,6 +11,22 @@ const audience = "healos-patient-refresh";
 const digest = (value: string) =>
   createHash("sha256").update(value).digest("hex");
 
+export function mobileMode() {
+  return (
+    envConfig.MOBILE_ACCESS ??
+    (envConfig.NODE_ENV === "production" ? "off" : "all")
+  );
+}
+export function mobileAllowed(id: string) {
+  const mode = mobileMode();
+  return (
+    mode === "all" ||
+    (mode === "pilot" &&
+      envConfig.MOBILE_PILOT_IDS.split(",").some(
+        (value) => value.trim() === id,
+      ))
+  );
+}
 export function mobileEligible(user: IUser) {
   return (
     user.isEmailVerified &&
@@ -86,7 +102,7 @@ async function credentials(user: IUser, sid: string, refreshToken: string) {
 }
 
 export async function startSession(user: IUser) {
-  if (!mobileEligible(user)) return null;
+  if (!mobileAllowed(user.id) || !mobileEligible(user)) return null;
   const _id = new Types.ObjectId();
   const expiresAt = new Date(
     Date.now() + envConfig.MOBILE_SESSION_DAYS * 86400000,
@@ -123,6 +139,7 @@ export async function rotateSession(value: unknown) {
     await MobileSession.deleteOne({ _id: sid });
     return null;
   }
+  if (!mobileAllowed(user.id)) return "paused" as const;
   const next = newRefresh(sid, session.expiresAt);
   const result = await MobileSession.updateOne(
     { _id: sid, refreshHash: digest(value), expiresAt: { $gt: new Date() } },

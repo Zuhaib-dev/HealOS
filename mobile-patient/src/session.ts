@@ -1,5 +1,7 @@
 import {
   API_PREFIX,
+  noticeList,
+  noticeDetail,
   mobileSession,
   mobileMe,
   nextVisitResponse,
@@ -305,6 +307,21 @@ export class PatientSession {
     return result.data.visit;
   }
 
+  async notices(signal?: AbortSignal) {
+    const parsed = noticeList.safeParse(
+      await this.read("/patient/notices", signal),
+    );
+    if (!parsed.success) throw new AuthError(502);
+    return parsed.data.notices;
+  }
+  async notice(id: string, signal?: AbortSignal) {
+    if (!visitId.safeParse(id).success) throw new AuthError(400);
+    const parsed = noticeDetail.safeParse(
+      await this.read("/patient/notices/" + id, signal),
+    );
+    if (!parsed.success || parsed.data.id !== id) throw new AuthError(502);
+    return parsed.data;
+  }
   async records(kind: LibraryKind, cursor?: string, signal?: AbortSignal) {
     if (
       !libraryKind.safeParse(kind).success ||

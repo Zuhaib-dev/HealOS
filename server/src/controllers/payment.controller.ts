@@ -108,8 +108,6 @@ async function getOrCreateOrder(
   client: Razorpay,
   existingOrderId: string | undefined,
   amountPaise: number,
-  receipt: string,
-  notes: Record<string, string>,
 ) {
   if (existingOrderId) {
     const existing = await client.orders.fetch(existingOrderId);
@@ -144,11 +142,20 @@ async function getOrCreateOrder(
   return client.orders.create({
     amount: amountPaise,
     currency: "INR",
-    receipt,
-    notes,
+    receipt: crypto.randomUUID(),
   });
 }
 
+function hasRefund(payment: {
+  amount_refunded?: number;
+  refund_status?: string | null;
+}) {
+  return (
+    Number(payment.amount_refunded ?? 0) !== 0 ||
+    payment.refund_status === "partial" ||
+    payment.refund_status === "full"
+  );
+}
 async function verifyCapturedPayment(
   client: Razorpay,
   orderId: string,
@@ -165,7 +172,9 @@ async function verifyCapturedPayment(
     order.currency !== "INR" ||
     Number(order.amount) !== expectedAmountPaise ||
     Number(order.amount_paid) < expectedAmountPaise ||
+    payment.id !== paymentId ||
     payment.order_id !== orderId ||
+    hasRefund(payment) ||
     payment.currency !== "INR" ||
     Number(payment.amount) !== expectedAmountPaise ||
     payment.status !== "captured" ||
@@ -188,6 +197,7 @@ async function reconcilePaidInvoiceOrder(
   if (!orderId) return 0;
 
   const order = await client.orders.fetch(orderId);
+  if (order.id !== orderId) throw new AppError("Payment order mismatch", 409);
   if (order.status !== "paid") return 0;
 
   const { items: payments } = await client.orders.fetchPayments(orderId);
@@ -205,7 +215,7 @@ async function reconcilePaidInvoiceOrder(
   }
 
   const payment = capturedPayments[0];
-  if (!payment) {
+  if (!payment || hasRefund(payment)) {
     throw new AppError(
       "Razorpay received this payment, but its details could not be confirmed yet. Refresh shortly or contact support.",
       409,
@@ -270,6 +280,8 @@ async function reconcilePaidInvoiceOrder(
   invoice.razorpayPaymentId = payment.id;
   invoice.paidAt = new Date(payment.created_at * 1000);
   updateInvoiceStatus(invoice);
+  // Require the version we read so concurrent callbacks cannot append twice.
+  invoice.increment();
   await invoice.save();
 
   if (appointment) {
@@ -379,11 +391,6 @@ export const createRazorpayOrder = async (req: Request, res: Response) => {
         client,
         appointment.razorpayOrderId,
         amountPaise,
-        `appt-${String(appointment._id).slice(-12)}-${Date.now()}`,
-        {
-          appointmentId: String(appointment._id),
-          patientId: String(patientId),
-        },
       );
       appointment.razorpayOrderId = order.id;
       await appointment.save();
@@ -483,10 +490,9 @@ export const createRazorpayOrder = async (req: Request, res: Response) => {
         client,
         previousOrderWasApplied ? undefined : invoice.razorpayOrderId,
         amountPaise,
-        `inv-${String(invoice._id).slice(-12)}-${Date.now()}`,
-        { invoiceId: String(invoice._id), patientId: String(patientId) },
       );
       invoice.razorpayOrderId = order.id;
+      invoice.increment();
       await invoice.save();
     }
 
@@ -500,7 +506,10 @@ export const createRazorpayOrder = async (req: Request, res: Response) => {
       order,
     });
   } catch (error: any) {
-    console.error("Error creating Razorpay order:", error);
+    if (error.name === "VersionError")
+      return res
+        .status(409)
+        .json({ success: false, message: "Balance changed. Refresh billing." });
     res.status(error.statusCode || 502).json({
       success: false,
       message:
@@ -641,6 +650,7 @@ export const verifyPayment = async (req: Request, res: Response) => {
         invoice.paymentMethod = InvoicePaymentMethod.CARD;
         invoice.paidAt = new Date();
         updateInvoiceStatus(invoice);
+        invoice.increment();
         await invoice.save();
       }
 
@@ -745,6 +755,7 @@ export const verifyPayment = async (req: Request, res: Response) => {
       invoice.razorpayPaymentId = paymentId;
       invoice.razorpaySignature = signature;
       updateInvoiceStatus(invoice);
+      invoice.increment();
       await invoice.save();
 
       let appointment: InstanceType<typeof Appointment> | null = null;
@@ -774,7 +785,10 @@ export const verifyPayment = async (req: Request, res: Response) => {
       message: "Payment verified successfully",
     });
   } catch (error: any) {
-    console.error("Error verifying payment:", error);
+    if (error.name === "VersionError")
+      return res
+        .status(409)
+        .json({ success: false, message: "Balance changed. Refresh billing." });
     res.status(error.statusCode || 502).json({
       success: false,
       message:

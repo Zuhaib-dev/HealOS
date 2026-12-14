@@ -32,8 +32,7 @@ import { getIO } from "../socket.js";
 const broadcastEmergencyEvent = (event: string, payload: any) => {
   try {
     const io = getIO();
-    io.emit(event, payload);
-    // Also target role-specific rooms
+    // Only emergency care teams receive a refresh hint.
     io.to("emergency_doctor").emit(event, payload);
     io.to("doctor").emit(event, payload);
     io.to("nurse").emit(event, payload);

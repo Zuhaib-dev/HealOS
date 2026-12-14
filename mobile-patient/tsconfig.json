@@ -6,5 +6,11 @@
     "allowImportingTsExtensions": true,
     "types": ["node", "react", "react-native"]
   },
-  "include": ["index.ts", "src/**/*.ts", "src/**/*.tsx", "tests/**/*.mts"]
+  "include": [
+    "index.ts",
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    "tests/**/*.mts",
+    "scripts/**/*.mts"
+  ]
 }

@@ -90,6 +90,8 @@ Each step includes the work needed on both sides of the API. Keep changes additi
 - Before messaging or push, authenticate the handshake, derive room membership server-side, check session revocation, remove broad emissions and redact logs. Test unrelated recipients. Send generic opt-in notifications and reauthorize in-app before fetching any detail.
 - Stage internal Android builds, a small opt-in pilot and a phased rollout. Exercise the same flows on iOS before widening access. Keep a server-side feature switch, backward-compatible API window and rollback playbook for installed builds. Confirm signing ownership, store identifiers and a supported OS/device matrix before distribution.
 
+**Implementation update.** See the [pilot and rollback playbook](./ROLLOUT.md). The server gates native sessions and authorizes web socket recipients. The app supports on-demand general notices. Native payments, chat and push remain disabled pending provider, recipient and device validation. The internal profile and dual-platform exports are preparation for a pilot. Distribution and device sign-off remain outstanding.
+
 ## Cross-cutting acceptance criteria
 
 **Privacy and security.** Use [OWASP MASVS](https://mas.owasp.org/MASVS/) as a test checklist. Before handling real data, confirm applicable jurisdictions, processing purposes, consent, retention, deletion, access review, incident response and third-party agreements with the responsible owners.

@@ -26,7 +26,6 @@ export function useAdminRealtime(resources: string[], onChange: () => void) {
       }
     };
 
-    socket.emit("join:role", "ADMIN");
     socket.on("admin:data_changed", handleChange);
 
     return () => {

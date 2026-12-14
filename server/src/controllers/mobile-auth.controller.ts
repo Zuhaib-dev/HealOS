@@ -6,6 +6,10 @@ import {
 
 export async function refresh(req: Request, res: Response) {
   const result = await rotateSession(req.body?.refreshToken);
+  if (result === "paused")
+    return res
+      .status(503)
+      .json({ success: false, message: "Mobile access unavailable." });
   if (!result)
     return res
       .status(401)

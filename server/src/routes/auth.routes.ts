@@ -1,3 +1,4 @@
+import { mobileMode } from "../services/mobile-session.service.js";
 import mongoose from "mongoose";
 import rateLimit from "express-rate-limit";
 import { Router } from "express";
@@ -36,7 +37,16 @@ router.use((_req, res, next) => {
 
 // Both clients share the same verification and recovery logic. Only the
 // explicit native routes can issue rotating mobile credentials.
-router.use("/mobile", (_req, res, next) => {
+router.use("/mobile", (req, res, next) => {
+  if (
+    mobileMode() === "off" &&
+    req.path.toLowerCase().replace(/\/+$/, "") !== "/logout"
+  ) {
+    res
+      .status(503)
+      .json({ success: false, message: "Mobile access unavailable." });
+    return;
+  }
   res.locals.patientMobile = true;
   next();
 });

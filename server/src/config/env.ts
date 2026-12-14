@@ -47,6 +47,16 @@ const envSchema = z
 
     // JWT
     JWT_SECRET: z.string().default(DEV_JWT_SECRET),
+    MOBILE_ACCESS: z.enum(["off", "pilot", "all"]).optional(),
+    MOBILE_PILOT_IDS: z
+      .string()
+      .default("")
+      .refine(
+        (v) =>
+          v === "" ||
+          v.split(",").every((id) => /^[a-f0-9]{24}$/.test(id.trim())),
+        "Expected comma-separated user IDs",
+      ),
     MOBILE_SESSION_DAYS: z.coerce.number().int().min(1).max(90).default(30),
     JWT_EXPIRES_IN: z.string().default("7d"),
     JWT_REFRESH_SECRET: z.string().default(DEV_REFRESH_SECRET),

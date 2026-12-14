@@ -98,6 +98,8 @@ function messageFor(error: unknown, screen: Screen) {
       return "Couldn’t create this account. Try signing in or resetting your password.";
     case 429:
       return "Too many attempts. Wait a few minutes and try again.";
+    case 503:
+      return "Mobile access is temporarily unavailable. Try again later or use the web portal.";
     case 507:
       return "Couldn’t save this session securely. Sign in without remembering this device.";
     default:

@@ -1,231 +1,346 @@
-import { Server as HttpServer } from "http";
-import { Server, Socket } from "socket.io";
-import { envConfig } from "./config/env.js";
+import type { Server as HttpServer } from "node:http";
+import { Server, type Socket } from "socket.io";
 import jwt from "jsonwebtoken";
+import { z } from "zod";
+import { envConfig } from "./config/env.js";
+import {
+  Appointment,
+  DiagnosticOrder,
+  Invoice,
+  User,
+  UserRole,
+} from "./models/index.js";
 
-let io: Server | null = null;
+let active: Server | undefined;
+const objectId = z.string().regex(/^[a-f0-9]{24}$/);
+const claims = z.object({
+  userId: objectId,
+  role: z.nativeEnum(UserRole),
+  tokenVersion: z.number().int(),
+  exp: z.number(),
+  aud: z.never().optional(),
+  sid: z.never().optional(),
+});
+type Identity = z.infer<typeof claims>;
+function identity(socket: Socket): Identity {
+  return socket.data.identity;
+}
+function current(
+  socket: Socket,
+  user?: { role: UserRole; tokenVersion?: number; isEmailVerified: boolean },
+) {
+  const auth = identity(socket);
+  return (
+    user?.isEmailVerified &&
+    user.role === auth.role &&
+    user.tokenVersion === auth.tokenVersion &&
+    auth.exp > Date.now() / 1000
+  );
+}
 
-export const initSocketIO = (server: HttpServer): Server => {
-  io = new Server(server, {
-    cors: {
-      origin:
-        envConfig.NODE_ENV === "production"
-          ? ([envConfig.CLIENT_URL, "http://localhost:3000"].filter(
-              Boolean,
-            ) as string[])
-          : ["http://localhost:3000", "http://127.0.0.1:3000"],
-      credentials: true,
-      methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
-    },
-  });
-
-  // Authenticate socket connection using the JWT cookie
-  io.use((socket, next) => {
-    try {
-      const cookieHeader = socket.handshake.headers.cookie;
-      if (cookieHeader) {
-        const match = cookieHeader.match(/healos_token=([^;]+)/);
-        if (match && match[1]) {
-          const token = decodeURIComponent(match[1]);
-          const decoded = jwt.verify(
-            token,
-            envConfig.JWT_SECRET as string,
-          ) as any;
-          // Native sessions are REST-only and must never become socket identities.
-          if (!decoded.sid && !decoded.aud && decoded.userId)
-            socket.data.user = decoded;
-        }
-      }
-    } catch (err) {
-      // If token is invalid/expired, leave socket.data.user as undefined
+// Check current roles and revocations in one query per delivery, including idle receivers.
+async function authorized(sockets: Socket[]) {
+  if (!sockets.length) return [];
+  const users = await User.find({
+    _id: { $in: sockets.map((s) => identity(s).userId) },
+  })
+    .select("role tokenVersion isEmailVerified")
+    .lean();
+  const byId = new Map(users.map((u) => [String(u._id), u]));
+  return sockets.filter((s) => {
+    if (!current(s, byId.get(identity(s).userId))) {
+      s.disconnect(true);
+      return false;
     }
-    next();
+    return s.connected;
   });
+}
 
-  io.on("connection", (socket: Socket) => {
-    console.log(
-      `⚡ Realtime socket connected: ${socket.id} (Auth: ${!!socket.data.user})`,
-    );
-
-    // Join user-specific room
-    socket.on("join:user", (userId: string) => {
-      if (userId && socket.data.user && socket.data.user.id === userId) {
-        socket.join(`user:${userId}`);
-        console.log(`👤 Socket ${socket.id} joined room user:${userId}`);
-      } else {
-        console.warn(
-          `⚠️ Unauthorized attempt by socket ${socket.id} to join user:${userId}`,
-        );
+const signal = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("offer"), sdp: z.string().max(64000) }),
+  z.object({ type: z.literal("answer"), sdp: z.string().max(64000) }),
+]);
+const ice = z.object({
+  candidate: z.string().max(4096),
+  sdpMid: z.string().max(128).nullish(),
+  sdpMLineIndex: z.number().int().nullish(),
+  usernameFragment: z.string().max(256).nullish(),
+});
+function enableCalls(server: Server, socket: Socket) {
+  // Serialize join, signal and leave so late lookups can't rejoin a closed call.
+  let pending = Promise.resolve();
+  let count = 0;
+  function listen(event: string, action: (input: unknown) => Promise<void>) {
+    socket.on("webrtc:" + event, (input: unknown) => {
+      if (++count > 64) {
+        socket.disconnect(true);
+        return;
       }
-    });
-
-    // Join role-specific rooms
-    socket.on("join:role", (role: string) => {
-      if (
-        role &&
-        socket.data.user &&
-        socket.data.user.role.toUpperCase() === role.toUpperCase()
-      ) {
-        const roomName = role.toLowerCase();
-        socket.join(roomName);
-        console.log(`🛡️ Socket ${socket.id} joined role room: ${roomName}`);
-      } else {
-        console.warn(
-          `⚠️ Unauthorized attempt by socket ${socket.id} to join role room ${role}`,
-        );
-      }
-    });
-
-    socket.on(
-      "chat:send_message",
-      (messageData: {
-        senderId: string;
-        text: string;
-        senderName: string;
-        role: string;
-        timestamp: string;
-      }) => {
-        if (!socket.data.user) {
-          console.warn(
-            `⚠️ Unauthenticated chat message attempt from socket ${socket.id}`,
-          );
-          return;
-        }
-        // Broadcast to the care team (doctors, nurses, etc) and back to the patient's room so all their devices sync
-        socket.broadcast.emit("chat:receive_message", messageData);
-        console.log(
-          `💬 Chat message from ${messageData.senderName}: ${messageData.text}`,
-        );
-      },
-    );
-
-    // ============================================
-    // WebRTC Signaling Events
-    // ============================================
-
-    socket.on("webrtc:join_call", async (appointmentId: string) => {
-      if (!socket.data.user) return;
-      const room = `call:${appointmentId}`;
-      await socket.join(room);
-      console.log(`📹 Socket ${socket.id} joined WebRTC call room ${room}`);
-      // Notify others in the room that a user joined
-      socket.to(room).emit("webrtc:user_joined", socket.data.user.id);
-      // Also tell the joining client whether someone was already waiting. This
-      // closes the race where camera permission takes longer on the second joiner.
-      const participants = await io!.in(room).fetchSockets();
-      socket.emit("webrtc:room_state", {
-        participantPresent: participants.length > 1,
-      });
-    });
-
-    socket.on(
-      "webrtc:offer",
-      ({ appointmentId, offer }: { appointmentId: string; offer: any }) => {
-        if (!socket.data.user) return;
-        socket
-          .to(`call:${appointmentId}`)
-          .emit("webrtc:offer", { offer, senderId: socket.data.user.id });
-      },
-    );
-
-    socket.on(
-      "webrtc:answer",
-      ({ appointmentId, answer }: { appointmentId: string; answer: any }) => {
-        if (!socket.data.user) return;
-        socket
-          .to(`call:${appointmentId}`)
-          .emit("webrtc:answer", { answer, senderId: socket.data.user.id });
-      },
-    );
-
-    socket.on(
-      "webrtc:ice_candidate",
-      ({
-        appointmentId,
-        candidate,
-      }: {
-        appointmentId: string;
-        candidate: any;
-      }) => {
-        if (!socket.data.user) return;
-        socket.to(`call:${appointmentId}`).emit("webrtc:ice_candidate", {
-          candidate,
-          senderId: socket.data.user.id,
+      pending = pending
+        .then(async () => {
+          if (socket.connected) await action(input);
+        })
+        .catch(() => {
+          socket.disconnect(true);
+        })
+        .finally(() => {
+          count--;
         });
-      },
-    );
-
-    socket.on("webrtc:leave_call", (appointmentId: string) => {
-      if (!socket.data.user) return;
-      const room = `call:${appointmentId}`;
-      socket.leave(room);
-      socket.to(room).emit("webrtc:user_left", socket.data.user.id);
-      console.log(`🚪 Socket ${socket.id} left WebRTC call room ${room}`);
     });
-
-    socket.on("disconnect", () => {
-      console.log(`🔌 Realtime socket disconnected: ${socket.id}`);
-    });
+  }
+  async function participants(id: string) {
+    const appointment = await Appointment.findOne({
+      _id: id,
+      type: "TELECONSULT",
+      status: { $in: ["CONFIRMED", "IN_PROGRESS"] },
+    })
+      .select("patient doctor")
+      .lean();
+    if (!appointment) return;
+    const member = (s: Socket) => {
+      const { role, userId } = identity(s);
+      return (
+        (role === "PATIENT" && userId === String(appointment.patient)) ||
+        (role === "DOCTOR" && userId === String(appointment.doctor))
+      );
+    };
+    if (!member(socket)) return;
+    const peers = Array.from(
+      server.sockets.adapter.rooms.get("call:" + id) ?? [],
+    )
+      .map((key) => server.sockets.sockets.get(key))
+      .filter(
+        (s): s is Socket =>
+          !!s && member(s) && identity(s).role !== identity(socket).role,
+      );
+    const valid = await authorized([socket, ...peers]);
+    if (!valid.includes(socket)) return;
+    return valid.filter((s) => s !== socket && s.rooms.has("call:" + id));
+  }
+  listen("join_call", async (value) => {
+    const id = objectId.parse(value);
+    if (!(await participants(id)) || !socket.connected) return;
+    for (const room of socket.rooms)
+      if (room.startsWith("call:")) await socket.leave(room);
+    await socket.join("call:" + id);
+    const peers = await participants(id);
+    if (!peers || !socket.connected) {
+      await socket.leave("call:" + id);
+      return;
+    }
+    for (const peer of peers)
+      peer.emit("webrtc:user_joined", identity(socket).userId);
+    socket.emit("webrtc:room_state", { participantPresent: peers.length > 0 });
   });
-
-  return io;
-};
-
-export const getIO = (): Server => {
-  if (!io) {
-    throw new Error("Socket.IO has not been initialized!");
+  for (const key of ["offer", "answer", "candidate"] as const) {
+    const event = key === "candidate" ? "ice_candidate" : key;
+    listen(event, async (value) => {
+      const body = z
+        .object({ appointmentId: objectId })
+        .passthrough()
+        .parse(value);
+      if (!socket.rooms.has("call:" + body.appointmentId)) return;
+      const payload =
+        key === "candidate" ? ice.parse(body[key]) : signal.parse(body[key]);
+      if ("type" in payload && payload.type !== key) return;
+      const peers = await participants(body.appointmentId);
+      if (!peers || !socket.connected) return;
+      for (const peer of peers)
+        peer.emit("webrtc:" + event, {
+          [key]: payload,
+          senderId: identity(socket).userId,
+        });
+    });
   }
-  return io;
-};
+  listen("leave_call", async (value) => {
+    const id = objectId.parse(value);
+    if (!socket.rooms.has("call:" + id)) return;
+    await socket.leave("call:" + id);
+    for (const peer of (await participants(id)) ?? [])
+      peer.emit("webrtc:user_left", identity(socket).userId);
+  });
+}
 
-// ============================================
-// Realtime Event Helpers
-// ============================================
+export function initSocketIO(http: HttpServer) {
+  const origins =
+    envConfig.NODE_ENV === "production"
+      ? [new URL(envConfig.CLIENT_URL).origin]
+      : ["http://localhost:3000", "http://127.0.0.1:3000"];
+  const server = new Server(http, {
+    cors: { origin: origins, credentials: true },
+    maxHttpBufferSize: 96000,
+  });
+  active = server;
+  server.use(async (socket, next) => {
+    try {
+      const { origin, cookie } = socket.handshake.headers;
+      if (!origin || !origins.includes(origin)) throw Error();
+      const raw =
+        socket.handshake.auth?.token ??
+        cookie?.match(/(?:^|;\s*)healos_token=([^;]+)/)?.[1];
+      if (typeof raw !== "string") throw Error();
+      const auth = claims.parse(
+        jwt.verify(decodeURIComponent(raw), envConfig.JWT_SECRET, {
+          algorithms: ["HS256"],
+        }),
+      );
+      socket.data.identity = auth;
+      const user = await User.findById(auth.userId)
+        .select("role tokenVersion isEmailVerified")
+        .lean();
+      if (!current(socket, user ?? undefined)) throw Error();
+      next();
+    } catch {
+      next(new Error("Sign in required"));
+    }
+  });
+  server.on("connection", (socket) => {
+    const auth = identity(socket);
+    void socket.join(["user:" + auth.userId, auth.role.toLowerCase()]);
+    enableCalls(server, socket);
+  });
+  return server;
+}
 
-/**
- * Emit role update event to a specific user
- */
-export const emitUserRoleUpdated = (userId: string, newRole: string) => {
-  if (io) {
-    io.to(`user:${userId}`).emit("user:role_updated", { userId, newRole });
-    // Also notify global admin & role rooms
-    io.emit("role:changed", { userId, newRole });
-    emitAdminDataChanged(["users", "staff", "roles"], "role_updated");
+// Controllers can request invalidation hints only. Never forward their documents.
+async function notify(
+  server: Server,
+  rooms: string[],
+  event: string,
+  input: unknown,
+) {
+  const data = (input ?? {}) as Record<string, unknown>;
+  const targets = new Set(rooms);
+  let payload: unknown = {};
+  if (event === "admin:data_changed") {
+    targets.clear();
+    targets.add("admin");
+    const resources = data.resources ?? data.types;
+    payload = {
+      resources: Array.isArray(resources)
+        ? resources.filter(
+            (x) => typeof x === "string" && /^[a-z_-]{1,40}$/i.test(x),
+          )
+        : [],
+    };
+  } else if (event.startsWith("invoice_")) {
+    // Only the servicing department needs the invoice key to match its pending payment dialog.
+    const id = data.invoiceId ?? (data.invoice as { _id?: unknown })?._id;
+    const row = await Invoice.findById(id)
+      .select("patient pharmacySale diagnosticOrder status")
+      .lean();
+    if (!row) return;
+    const order = row.diagnosticOrder
+      ? await DiagnosticOrder.findById(row.diagnosticOrder)
+          .select("testType")
+          .lean()
+      : null;
+    const department = order
+      ? order.testType === "PATHOLOGY"
+        ? "lab_technician"
+        : "radiologist"
+      : row.pharmacySale
+        ? "pharmacist"
+        : null;
+    if (!rooms.length) {
+      if (row.patient) targets.add("user:" + row.patient);
+      targets.add("receptionist");
+      if (department) targets.add(department);
+    }
+    if (event === "invoice_paid" && row.status === "PAID" && department)
+      payload = { invoiceId: String(row._id), department };
+  } else if (!rooms.length) {
+    if (event === "notification:new" && data.targetGroup === "EVERYONE") {
+      for (const role of Object.values(UserRole))
+        targets.add(role.toLowerCase());
+    } else if (
+      event === "appointment_updated" ||
+      event === "appointment_created"
+    ) {
+      const row = await Appointment.findById(data.appointmentId)
+        .select("doctor patient")
+        .lean();
+      if (!row) return;
+      targets.add("user:" + row.doctor);
+      targets.add("user:" + row.patient);
+      targets.add("receptionist");
+    } else if (event.startsWith("emergency:")) {
+      targets.add("emergency_doctor");
+      targets.add("nurse");
+    } else if (event.startsWith("reception:")) targets.add("receptionist");
+    else if (event.startsWith("prescription_") || event === "inventory_updated")
+      targets.add("pharmacist");
+    else if (event === "order_created") {
+      targets.add("lab_technician");
+      targets.add("radiologist");
+    } else if (
+      ["consultation_saved", "note_created", "handover_created"].includes(event)
+    ) {
+      targets.add("doctor");
+      targets.add("nurse");
+    } else if (
+      [
+        "appointment_slot_released",
+        "appointment_slot_reserved",
+        "doctor_availability_updated",
+      ].includes(event)
+    ) {
+      targets.add("patient");
+      targets.add("doctor");
+      targets.add("receptionist");
+    } else return;
   }
-};
-
-/**
- * Emit appointment update event to doctor and patient
- */
-export const emitAppointmentUpdated = (appointmentData: any) => {
-  if (io) {
-    io.to("doctor").emit("appointment:updated", appointmentData);
-    if (appointmentData.patient) {
-      const patientId =
-        typeof appointmentData.patient === "object"
-          ? appointmentData.patient._id
-          : appointmentData.patient;
-      io.to(`user:${patientId}`).emit("appointment:updated", appointmentData);
+  const sockets = new Set<Socket>();
+  for (const room of targets) {
+    for (const key of server.sockets.adapter.rooms.get(room) ?? []) {
+      const socket = server.sockets.sockets.get(key);
+      if (socket) sockets.add(socket);
     }
   }
-};
-
-/**
- * Emit new onboarding application event to admins
- */
-export const emitNewOnboardingRequest = (requestData: any) => {
-  if (io) {
-    io.to("admin").emit("onboarding:new_request", requestData);
-    emitAdminDataChanged(["approvals", "staff"], "onboarding_created");
+  for (const socket of await authorized([...sockets])) {
+    if (event === "invoice_paid") {
+      const payment = payload as { invoiceId?: string; department?: string };
+      socket.emit(
+        event,
+        payment.department === identity(socket).role.toLowerCase()
+          ? { invoiceId: payment.invoiceId }
+          : {},
+      );
+    } else socket.emit(event, payload);
   }
-};
+}
 
-export const emitAdminDataChanged = (resources: string[], reason: string) => {
-  if (io) {
-    io.to("admin").emit("admin:data_changed", {
-      resources,
-      reason,
-      timestamp: new Date().toISOString(),
-    });
-  }
+type Channel = {
+  to: (room: string) => Channel;
+  emit: (event: string, data?: unknown) => void;
 };
+function channel(server: Server, rooms: string[] = []): Channel {
+  return {
+    to: (room: string): Channel => channel(server, [...rooms, room]),
+    emit: (event: string, data?: unknown) => {
+      void notify(server, rooms, event, data).catch(() => {
+        /* Realtime hints are best effort. */
+      });
+    },
+  };
+}
+export function getIO() {
+  if (!active) throw new Error("Socket.IO has not been initialized");
+  return {
+    ...channel(active),
+    engine: { clientsCount: active.engine.clientsCount },
+  };
+}
+export function emitUserRoleUpdated(userId: string, _newRole: string) {
+  if (!active) return;
+  active.in("user:" + userId).disconnectSockets(true);
+  emitAdminDataChanged(["users", "staff", "roles"], "role_updated");
+}
+export function emitNewOnboardingRequest(_request: unknown) {
+  if (!active) return;
+  getIO().to("admin").emit("onboarding:new_request");
+  emitAdminDataChanged(["approvals", "staff"], "onboarding_created");
+}
+export function emitAdminDataChanged(resources: string[], _reason: string) {
+  if (active) getIO().to("admin").emit("admin:data_changed", { resources });
+}

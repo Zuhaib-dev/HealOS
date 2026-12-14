@@ -27,6 +27,7 @@ const NotificationSchema = new Schema<INotification>(
   { timestamps: true },
 );
 
+NotificationSchema.index({ targetGroup: 1, _id: -1 });
 export const Notification = mongoose.model<INotification>(
   "Notification",
   NotificationSchema,

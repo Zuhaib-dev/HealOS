@@ -281,3 +281,51 @@ test("closing a report discards a late image response", async (t) => {
     status: 499,
   });
 });
+
+test("hospital notices are opt-in, fetch detail separately and never persist text", async (t) => {
+  const paths: string[] = [];
+  const { session, saved } = await setup(t, async (path, init) => {
+    paths.push(path);
+    assert.equal(
+      (init.headers as Record<string, string>).Authorization,
+      "Bearer access",
+    );
+    if (path === "/patient/notices")
+      return respond({
+        success: true,
+        notices: [{ id: visit.id, date: visit.date }],
+      });
+    return respond({
+      success: true,
+      id: visit.id,
+      title: "Demo",
+      message: "Private announcement",
+    });
+  });
+  assert.deepEqual(paths, []);
+  await assert.rejects(session.notice("../invalid"));
+  assert.deepEqual(paths, []);
+  const rows = await session.notices();
+  assert.equal(rows.length, 1);
+  assert.deepEqual(paths, ["/patient/notices"]);
+  assert.equal((await session.notice(rows[0]!.id)).title, "Demo");
+  assert.equal(paths[1], "/patient/notices/" + visit.id);
+  assert.doesNotMatch(saved() ?? "", /Private announcement/);
+});
+test("notice metadata rejects leaked content and detail rejects a changed identity", async (t) => {
+  const { session } = await setup(t, async (path) =>
+    path.endsWith("/notices")
+      ? respond({
+          success: true,
+          notices: [{ id: visit.id, date: visit.date, message: "private" }],
+        })
+      : respond({
+          success: true,
+          id: "b".repeat(24),
+          title: "Different notice",
+          message: "private",
+        }),
+  );
+  await assert.rejects(session.notices(), { status: 502 });
+  await assert.rejects(session.notice(visit.id), { status: 502 });
+});

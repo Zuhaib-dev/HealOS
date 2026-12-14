@@ -7,6 +7,7 @@ import dns from "node:dns";
 // Render IPv6 workaround for Nodemailer and other outbound requests
 dns.setDefaultResultOrder("ipv4first");
 
+import mongoose from "mongoose";
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
@@ -83,6 +84,13 @@ app.use(
 // ---------------------------
 // Health Check
 // ---------------------------
+app.get("/ready", (_req, res) => {
+  const ready = mongoose.connection.readyState === 1;
+  res
+    .set("Cache-Control", "no-store")
+    .status(ready ? 200 : 503)
+    .json({ success: ready });
+});
 app.get("/health", (_req, res) => {
   res.status(200).json({
     success: true,

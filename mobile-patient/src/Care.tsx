@@ -1,8 +1,10 @@
 import { InvoiceCheckout, canUseNativeCheckout } from "./InvoiceCheckout";
+import { FeedbackSettings } from "./FeedbackSettings";
+import { Reveal } from "./Motion";
 import { Icon } from "./Artwork";
 import { PortalAction } from "./VisitTools";
 import { feedback } from "./feedback";
-import { color, layout, patientLayout } from "./theme";
+import { color, layout, patientLayout, typography } from "./theme";
 import {
   useEffect,
   useRef,
@@ -76,10 +78,12 @@ function Page({
         contentContainerStyle={s.page}
         keyboardShouldPersistTaps="handled"
       >
-        <Text accessibilityRole="header" style={s.heading}>
-          {title}
-        </Text>
-        {children}
+        <Reveal style={s.pageBody}>
+          <Text accessibilityRole="header" style={s.heading}>
+            {title}
+          </Text>
+          {children}
+        </Reveal>
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -348,7 +352,7 @@ function Schedule({
       if (alive.current) {
         setReason("");
         confirm(result);
-        void feedback("success");
+        void feedback("success", true);
       }
     } catch (e) {
       if (!alive.current) return;
@@ -556,7 +560,11 @@ function Schedule({
   );
 }
 
-export function Profile({ session, expire }: Props) {
+export function Profile({
+  session,
+  expire,
+  signOut,
+}: Props & { signOut: () => void }) {
   const [profile, setProfile] = useState<EditableProfile>();
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
@@ -610,7 +618,7 @@ export function Profile({ session, expire }: Props) {
       if (alive.current) {
         setProfile(result);
         setSaved(true);
-        void feedback("success");
+        void feedback("success", true);
       }
     } catch (e) {
       if (!alive.current) return;
@@ -636,9 +644,7 @@ export function Profile({ session, expire }: Props) {
     <Page title="My profile">
       {profile ? (
         <>
-          <Text style={s.copy}>
-            Keep your details up to date for your care team.
-          </Text>
+          <Text style={s.copy}>Manage the details your care team sees.</Text>
           <Field
             label="Date of birth"
             placeholder="YYYY-MM-DD"
@@ -687,8 +693,21 @@ export function Profile({ session, expire }: Props) {
           }}
         />
       ) : (
-        <Action label="Save changes" busy={busy} onPress={() => void save()} />
+        <Action
+          label="Save changes"
+          icon="ok"
+          busy={busy}
+          onPress={() => void save()}
+        />
       )}
+      <FeedbackSettings />
+      <Action
+        secondary
+        tone="danger"
+        label="Sign out"
+        icon="signOut"
+        onPress={signOut}
+      />
     </Page>
   );
 }
@@ -718,8 +737,9 @@ const s = StyleSheet.create({
   weekday: { fontSize: 14, color: color.muted },
   dayNumber: { color: color.ink, fontSize: 19, fontWeight: "700" },
   daySelected: { color: color.surface },
-  page: { padding: layout.gutter, gap: 14, paddingBottom: 42 },
-  heading: { fontSize: 30, fontWeight: "700", color: color.deep },
+  page: { padding: layout.gutter, paddingBottom: 42 },
+  pageBody: { gap: 16 },
+  heading: typography.title,
   name: { fontSize: 19, fontWeight: "700", color: color.ink },
   copy: { fontSize: 16, lineHeight: 23, color: color.muted },
   card: {
@@ -754,9 +774,19 @@ const s = StyleSheet.create({
     borderColor: color.accent,
     borderWidth: 1,
   },
-  hero: { backgroundColor: color.deep, borderRadius: 18, padding: 20, gap: 8 },
+  hero: {
+    backgroundColor: color.deep,
+    borderRadius: layout.panelRadius,
+    padding: 20,
+    gap: 8,
+  },
   gold: { color: color.gold, fontWeight: "600", fontSize: 16 },
   white: { fontSize: 16, color: color.surface },
-  big: { fontSize: 24, color: color.surface, fontWeight: "700" },
+  big: {
+    fontSize: 28,
+    color: color.inverse,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+  },
   error: { fontSize: 16, color: color.danger, lineHeight: 22 },
 });

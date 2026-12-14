@@ -1,8 +1,10 @@
 import { Platform } from "react-native";
+import { playConfirmation } from "./sound";
 import * as Haptics from "expo-haptics";
 
 // Native feedback is optional and never determines whether a request succeeded.
-export async function feedback(kind: "select" | "success") {
+export async function feedback(kind: "select" | "success", sound = false) {
+  if (kind === "success" && sound) void playConfirmation();
   try {
     if (Platform.OS === "android") {
       await Haptics.performAndroidHapticsAsync(

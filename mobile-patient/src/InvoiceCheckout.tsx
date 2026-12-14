@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Platform, Text, View, StyleSheet } from "react-native";
 import Constants, { ExecutionEnvironment } from "expo-constants";
+import { feedback } from "./feedback";
 import { Action } from "./Form";
 import { color } from "./theme";
 import type { PatientSession } from "./session";
@@ -52,7 +53,7 @@ export function InvoiceCheckout({
         if (!applied && advance) return;
       } else {
         const razorpay = (await import("react-native-razorpay")).default;
-        await pay(id, due, (details) =>
+        const applied = await pay(id, due, (details) =>
           razorpay.open({
             ...details,
             name: "HealOS",
@@ -61,6 +62,7 @@ export function InvoiceCheckout({
               : "Test invoice payment",
           }),
         );
+        if (applied) void feedback("success", true);
       }
       refresh();
     } catch {

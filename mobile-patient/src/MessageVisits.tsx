@@ -1,3 +1,5 @@
+import { Icon } from "./Artwork";
+import { Reveal } from "./Motion";
 import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
@@ -10,7 +12,7 @@ import { PatientAlerts } from "./PatientAlerts";
 import { Action } from "./Form";
 import { feedback } from "./feedback";
 import { AuthError, type PatientSession } from "./session";
-import { color } from "./theme";
+import { color, layout, typography } from "./theme";
 import { clinicDate } from "./visit-display";
 
 type Visits = Awaited<ReturnType<PatientSession["messageVisits"]>>;
@@ -44,62 +46,86 @@ export function MessageVisits({
   }, [session, expire, attempt]);
   return (
     <ScrollView contentContainerStyle={styles.page}>
-      <Text accessibilityRole="header" style={styles.title}>
-        Messages
-      </Text>
-      <Text style={styles.body}>
-        Select an active visit to open your conversation.
-      </Text>
-      <PatientAlerts session={session} />
-
-      {failed ? (
-        <Text accessibilityRole="alert" style={styles.body}>
-          Couldn’t load visits.
+      <Reveal style={styles.bodyLayout}>
+        <Text accessibilityRole="header" style={styles.title}>
+          Messages
         </Text>
-      ) : !visits ? (
-        <ActivityIndicator accessibilityLabel="Loading visits" />
-      ) : visits.length === 0 ? (
-        <Text style={styles.body}>No visits available for messaging.</Text>
-      ) : (
-        visits.map((visit) => (
-          <View key={visit.id} style={styles.card}>
-            <Text style={styles.name}>{visit.doctor}</Text>
-            {visit.unread && <Text style={styles.body}>New reply</Text>}
-            <Text style={styles.body}>
-              {visit.department} · {clinicDate(visit.date)}
-            </Text>
-            <Action
-              label="Open visit"
-              secondary
-              onPress={() => {
-                void feedback("select");
-                open(visit.id);
-              }}
-            />
-          </View>
-        ))
-      )}
-      <Action
-        label="Refresh visits"
-        secondary
-        disabled={!visits && !failed}
-        onPress={() => {
-          setVisits(undefined);
-          setFailed(false);
-          setAttempt(attempt + 1);
-        }}
-      />
+        <Text style={styles.body}>
+          Select an active visit to open your conversation.
+        </Text>
+        <PatientAlerts session={session} />
+
+        {failed ? (
+          <Text accessibilityRole="alert" style={styles.body}>
+            Couldn’t load visits.
+          </Text>
+        ) : !visits ? (
+          <ActivityIndicator accessibilityLabel="Loading visits" />
+        ) : visits.length === 0 ? (
+          <Text style={styles.body}>No visits available for messaging.</Text>
+        ) : (
+          visits.map((visit) => (
+            <View key={visit.id} style={styles.card}>
+              <View style={styles.row}>
+                <View style={styles.iconBox}>
+                  <Icon name="doctor" size={22} />
+                </View>
+                <View style={styles.flex}>
+                  <Text style={styles.name}>{visit.doctor}</Text>
+                  {visit.unread && <Text style={styles.unread}>New reply</Text>}
+                </View>
+              </View>
+              <Text style={styles.body}>
+                {visit.department} · {clinicDate(visit.date)}
+              </Text>
+              <Action
+                label="Open visit"
+                icon="forward"
+                secondary
+                onPress={() => {
+                  void feedback("select");
+                  open(visit.id);
+                }}
+              />
+            </View>
+          ))
+        )}
+        <Action
+          label="Refresh visits"
+          secondary
+          disabled={!visits && !failed}
+          onPress={() => {
+            setVisits(undefined);
+            setFailed(false);
+            setAttempt(attempt + 1);
+          }}
+        />
+      </Reveal>
     </ScrollView>
   );
 }
 const styles = StyleSheet.create({
-  page: { padding: 20, gap: 14 },
-  title: { fontSize: 26, fontWeight: "700", color: color.ink },
+  page: { padding: layout.gutter },
+  bodyLayout: { gap: 14 },
+  row: { flexDirection: "row", alignItems: "center", gap: 10 },
+  flex: { flex: 1, minWidth: 0 },
+  iconBox: {
+    width: 46,
+    height: 46,
+    borderRadius: 15,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: color.pale,
+  },
+  unread: { color: color.accent, fontSize: 13, fontWeight: "700" },
+  title: typography.title,
   name: { fontSize: 18, fontWeight: "600", color: color.ink },
   body: { fontSize: 15, lineHeight: 22, color: color.muted },
   card: {
     backgroundColor: color.surface,
-    borderRadius: 16,
+    borderRadius: layout.radius,
+    borderWidth: 1,
+    borderColor: color.line,
     padding: 16,
     gap: 8,
   },

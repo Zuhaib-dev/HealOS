@@ -1,4 +1,5 @@
-import { color } from "./theme";
+import { Icon, type IconName } from "./Artwork";
+import { color, layout, typography } from "./theme";
 import { useState } from "react";
 import {
   ActivityIndicator,
@@ -47,7 +48,7 @@ export function Field({
             style={styles.reveal}
             onPress={() => setShow(!show)}
           >
-            <Text style={styles.link}>{show ? "Hide" : "Show"}</Text>
+            <Icon name={show ? "hide" : "show"} size={19} />
           </Pressable>
         )}
       </View>
@@ -61,15 +62,20 @@ export function Action({
   secondary = false,
   busy = false,
   disabled = false,
+  icon,
+  tone = "normal",
 }: {
   label: string;
   onPress: () => void;
   secondary?: boolean;
   busy?: boolean;
   disabled?: boolean;
+  icon?: IconName;
+  tone?: "normal" | "danger";
 }) {
   return (
     <Pressable
+      android_ripple={{ color: secondary ? color.mint : color.onDarkRule }}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled: busy || disabled, busy }}
@@ -78,6 +84,7 @@ export function Action({
       style={({ pressed }) => [
         styles.action,
         !secondary && styles.primary,
+        tone === "danger" && (secondary ? styles.dangerOutline : styles.danger),
         (pressed || disabled) && styles.dim,
       ]}
     >
@@ -87,9 +94,29 @@ export function Action({
           color={secondary ? color.accent : color.surface}
         />
       ) : (
-        <Text style={secondary ? styles.link : styles.primaryText}>
-          {label}
-        </Text>
+        <>
+          {icon && (
+            <Icon
+              name={icon}
+              size={20}
+              tint={
+                secondary
+                  ? tone === "danger"
+                    ? color.danger
+                    : color.accent
+                  : color.inverse
+              }
+            />
+          )}
+          <Text
+            style={[
+              secondary ? styles.link : styles.primaryText,
+              secondary && tone === "danger" && styles.dangerText,
+            ]}
+          >
+            {label}
+          </Text>
+        </>
       )}
     </Pressable>
   );
@@ -97,7 +124,7 @@ export function Action({
 
 const styles = StyleSheet.create({
   field: { gap: 7 },
-  label: { fontSize: 15, fontWeight: "600", color: color.ink },
+  label: typography.label,
   frame: {
     backgroundColor: color.surface,
     borderColor: color.field,
@@ -116,8 +143,17 @@ const styles = StyleSheet.create({
     fontSize: 17,
     color: color.ink,
   },
-  reveal: { padding: 12, minHeight: 48, justifyContent: "center" },
+  reveal: {
+    width: layout.target,
+    minHeight: layout.target,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   action: {
+    flexDirection: "row",
+    gap: 8,
+    borderRadius: 16,
+    overflow: "hidden",
     justifyContent: "center",
     alignItems: "center",
     minHeight: 48,
@@ -132,16 +168,21 @@ const styles = StyleSheet.create({
     borderRadius: 16,
   },
   primaryText: {
-    color: color.surface,
-    fontSize: 17,
+    color: color.inverse,
+    flexShrink: 1,
+    fontSize: 16,
     fontWeight: "700",
     textAlign: "center",
   },
   link: {
+    flexShrink: 1,
     fontSize: 15,
     fontWeight: "600",
     color: color.accent,
     textAlign: "center",
   },
-  dim: { opacity: 0.6 },
+  danger: { backgroundColor: color.danger },
+  dangerOutline: { backgroundColor: color.dangerWash },
+  dangerText: { color: color.danger },
+  dim: { opacity: 0.68 },
 });

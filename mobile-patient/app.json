@@ -2,12 +2,21 @@
   "expo": {
     "name": "HealOS Patient",
     "slug": "healos-patient",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "platforms": ["android", "ios"],
     "userInterfaceStyle": "light",
     "plugins": [
       "expo-secure-store",
       "expo-notifications",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Use your microphone during a HealOS video visit.",
+          "recordAudioAndroid": false,
+          "enableBackgroundPlayback": false,
+          "enableBackgroundRecording": false
+        }
+      ],
       [
         "expo-local-authentication",
         {
@@ -19,6 +28,7 @@
     ],
     "android": {
       "package": "com.healos.patient.dev",
+      "versionCode": 2,
       "allowBackup": false,
       "permissions": [
         "android.permission.CAMERA",
@@ -36,6 +46,7 @@
     "ios": {
       "bundleIdentifier": "com.healos.patient.dev",
       "supportsTablet": false,
+      "buildNumber": "2",
       "infoPlist": {
         "NSCameraUsageDescription": "Use your camera during a HealOS video visit.",
         "NSMicrophoneUsageDescription": "Use your microphone during a HealOS video visit."

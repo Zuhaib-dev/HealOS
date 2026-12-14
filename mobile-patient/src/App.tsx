@@ -1,5 +1,6 @@
 import { clearReminder } from "./VisitTools";
-import { color } from "./theme";
+import { Reveal } from "./Motion";
+import { color, layout, typography } from "./theme";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -24,7 +25,7 @@ import {
   patientOnboarding,
   type MobileIdentity,
 } from "@healos/shared";
-import { HealOSMark, Hospital } from "./Artwork";
+import { HealOSMark, Icon } from "./Artwork";
 import { Action, Field } from "./Form";
 import { Visits } from "./Visits";
 import { apiOrigin, AuthError, PatientSession } from "./session";
@@ -35,7 +36,7 @@ const origin = apiOrigin(process.env.EXPO_PUBLIC_API_ORIGIN, __DEV__);
 const idleLimit = 5 * 60_000;
 
 const screens = {
-  login: ["Welcome back", "Sign in to manage your care.", "Sign in"],
+  login: ["Sign in", "Access your visits, messages and records.", "Sign in"],
   register: [
     "Create an account",
     "We’ll send a verification code to your email.",
@@ -432,25 +433,36 @@ function PatientApp() {
           keyboardDismissMode="on-drag"
         >
           <View style={styles.header}>
-            <HealOSMark />
-            <Text style={styles.brand}>HealOS</Text>
-            <Text style={styles.label}>PATIENT</Text>
+            <View style={styles.brandMark}>
+              <HealOSMark />
+            </View>
+            <View style={styles.brandLabels}>
+              <Text style={styles.brand}>HealOS</Text>
+              <Text style={styles.label}>Patient portal</Text>
+            </View>
           </View>
           {starting ? (
             <ActivityIndicator color={color.accent} />
           ) : (
-            <View style={styles.body}>
-              {(screen === "locked" ||
-                screen === "help" ||
-                screen === "login") && (
-                <View style={styles.illustration}>
-                  <Hospital />
+            <Reveal style={styles.body} key={screen}>
+              <View style={styles.authIntro}>
+                <View style={styles.authIcon}>
+                  <Icon
+                    name={
+                      screen === "help"
+                        ? "refresh"
+                        : screen === "locked"
+                          ? "shield"
+                          : "profile"
+                    }
+                    size={25}
+                  />
                 </View>
-              )}
-              <Text accessibilityRole="header" style={styles.heading}>
-                {heading}
-              </Text>
-              <Text style={styles.description}>{description}</Text>
+                <Text accessibilityRole="header" style={styles.heading}>
+                  {heading}
+                </Text>
+                <Text style={styles.description}>{description}</Text>
+              </View>
               <View style={styles.fields} key={screen}>
                 {screen === "register" && (
                   <Field
@@ -611,7 +623,7 @@ function PatientApp() {
                   }
                 />
               )}
-            </View>
+            </Reveal>
           )}
         </ScrollView>
       </KeyboardAvoidingView>
@@ -648,7 +660,7 @@ const styles = StyleSheet.create({
     width: "100%",
     maxWidth: 510,
     alignSelf: "center",
-    paddingHorizontal: 20,
+    paddingHorizontal: layout.gutter,
     paddingVertical: 18,
   },
   header: {
@@ -661,23 +673,38 @@ const styles = StyleSheet.create({
     fontSize: 24,
     fontWeight: "700",
     color: color.deep,
-    marginRight: "auto",
+    letterSpacing: -0.6,
   },
-  label: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: color.accent,
-    letterSpacing: 1.8,
+  label: typography.caption,
+  brandMark: {
+    width: 46,
+    height: 46,
+    borderRadius: 15,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: color.mint,
   },
-  body: { flexGrow: 1, justifyContent: "center", paddingVertical: 16, gap: 8 },
-  illustration: { width: "100%", height: 110, marginBottom: 4 },
-  heading: {
-    fontSize: 32,
-    fontWeight: "700",
-    letterSpacing: -1,
-    color: color.deep,
+  brandLabels: { minWidth: 0, flex: 1 },
+  body: { paddingTop: 18, paddingBottom: 24, gap: 12 },
+  authIntro: {
+    gap: 7,
+    padding: 18,
+    paddingBottom: 19,
+    backgroundColor: color.surface,
+    borderColor: color.line,
+    borderWidth: 1,
+    borderRadius: layout.panelRadius,
   },
-  description: { fontSize: 17, lineHeight: 25, color: color.muted },
+  authIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: color.pale,
+  },
+  heading: typography.title,
+  description: typography.caption,
   fields: { gap: 16, marginVertical: 8 },
   row: {
     flexDirection: "row",

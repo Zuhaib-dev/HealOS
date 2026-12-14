@@ -93,3 +93,9 @@ Raw uploads in this build are JPEG or PNG attachments for existing visit convers
 Optional remote notification testing requires an Expo project with Android FCM and iOS APNs configured. Set `EXPO_PUBLIC_EXPO_PROJECT_ID` for a locally built app when EAS does not supply a project ID. Start Express with `MOBILE_PUSH=on`, then opt in under **Messages**. Send a doctor reply or publish a synthetic report and verify the phone receives a generic alert. Matching signing and platform credentials and a native build are required.
 
 This Android APK uses development signing and test payments. Live merchant checkout, provider refund initiation, store signing, an iOS device build, and separate-network video acceptance still require their respective credentials and verification. A reserved slot with no provider order expires after 15 minutes. Once a provider order exists, reconcile that order before releasing the slot or accepting another payment.
+
+## Test the redesigned interface
+
+Install the redesigned APK as an update and use the same development server and test accounts from the acceptance pass. Open Profile from the person icon on the home header. **App feedback → Confirmation sounds** enables the short sound for verified booking, payment and profile actions. Sound starts off. Check the switch with the phone in silent mode, then test haptics, reduced motion, large system text and Android Back. In a video visit, check that the microphone, camera and leave controls still behave as expected.
+
+The layout preview uses synthetic records in React Native Web. Camera, audio routing, touch feedback and idle background handling still need physical-device checks. The APK uses development signing and the same sandbox features as the earlier acceptance build.

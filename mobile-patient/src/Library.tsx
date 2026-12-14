@@ -1,6 +1,7 @@
+import { Reveal } from "./Motion";
 import { Icon } from "./Artwork";
 import { feedback } from "./feedback";
-import { color, patientLayout, layout } from "./theme";
+import { color, patientLayout, layout, typography } from "./theme";
 import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
@@ -113,7 +114,7 @@ function Reader({
   const { width, fontScale } = useWindowDimensions();
   const { stackFilters } = patientLayout(width, fontScale);
   const header = (
-    <View style={s.stack}>
+    <Reveal style={s.stack} key={id ?? kind}>
       <Text style={s.heading} accessibilityRole="header">
         {id ? labels[kind] : "My records"}
       </Text>
@@ -143,7 +144,7 @@ function Reader({
         </View>
       )}
       <Text style={s.note}>{hints[kind]}</Text>
-    </View>
+    </Reveal>
   );
   if (!data)
     return (
@@ -191,13 +192,19 @@ function Reader({
       contentContainerStyle={s.page}
       data={data.items}
       keyExtractor={(row) => row.id}
+      initialNumToRender={6}
+      maxToRenderPerBatch={6}
+      windowSize={7}
       refreshing={false}
       onRefresh={refresh}
       ListHeaderComponent={header}
       ListEmptyComponent={
-        <Text style={s.body}>
-          No {labels[kind].toLowerCase()} available yet.
-        </Text>
+        <View style={s.empty}>
+          <Icon name={kind} size={30} />
+          <Text accessibilityRole="header" style={s.title}>
+            No {labels[kind].toLowerCase()} yet
+          </Text>
+        </View>
       }
       renderItem={({ item }) => (
         <Pressable
@@ -205,6 +212,9 @@ function Reader({
           onPress={() => open(item.id)}
           style={({ pressed }) => [s.card, s.row, pressed && s.pressed]}
         >
+          <View style={s.iconBox}>
+            <Icon name={kind} size={22} />
+          </View>
           <View style={s.grow}>
             <Text style={s.title}>{item.title}</Text>
             <Text style={s.note}>{clinicDate(item.date)}</Text>
@@ -316,7 +326,10 @@ function Details({
           <Field name="Total" value={rupees(r.total)} />
           <Field name="Insurance coverage" value={rupees(r.insurance)} />
           <Field name="Paid" value={rupees(r.paid)} />
-          <Text style={s.title}>Balance due {rupees(r.due)}</Text>
+          <View style={s.balance}>
+            <Text style={typography.eyebrow}>BALANCE DUE</Text>
+            <Text style={typography.amount}>{rupees(r.due)}</Text>
+          </View>
           {!!r.payments?.length && (
             <RefundDetails id={r.id} session={access.session} />
           )}
@@ -518,12 +531,12 @@ function Preview({ session, expire, id }: Access & { id: string }) {
   );
 }
 const s = StyleSheet.create({
-  page: { padding: 20, gap: 14, paddingBottom: 40 },
+  page: { padding: layout.gutter, gap: 14, paddingBottom: 40 },
   stack: { gap: 14 },
   grow: { flex: 1, gap: 5 },
   wrap: { flexDirection: "row", gap: 8, flexWrap: "wrap" },
-  heading: { fontSize: 30, fontWeight: "700", color: color.ink },
-  title: { fontSize: 19, fontWeight: "700", color: color.ink },
+  heading: typography.title,
+  title: { fontSize: 17, fontWeight: "700", color: color.ink },
   label: {
     fontSize: 15,
     flexShrink: 1,
@@ -540,12 +553,14 @@ const s = StyleSheet.create({
     alignItems: "center",
     gap: 7,
     justifyContent: "center",
-    backgroundColor: color.mint,
+    backgroundColor: color.surface,
+    borderWidth: 1,
+    borderColor: color.line,
     borderRadius: 14,
-    paddingHorizontal: 4,
+    paddingHorizontal: 8,
   },
   full: { width: "100%" },
-  selected: { backgroundColor: color.accent },
+  selected: { backgroundColor: color.accent, borderColor: color.accent },
   white: { color: color.surface },
   card: {
     backgroundColor: color.surface,
@@ -559,4 +574,25 @@ const s = StyleSheet.create({
   pressed: { opacity: 0.7 },
   rule: { height: 1, backgroundColor: color.line },
   image: { width: "100%", height: 420 },
+  iconBox: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    backgroundColor: color.pale,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  balance: {
+    padding: 16,
+    borderRadius: 16,
+    backgroundColor: color.mint,
+    gap: 4,
+  },
+  empty: {
+    padding: 22,
+    alignItems: "flex-start",
+    gap: 12,
+    borderRadius: layout.radius,
+    backgroundColor: color.pale,
+  },
 });

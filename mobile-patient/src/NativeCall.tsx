@@ -1,3 +1,5 @@
+import { Icon } from "./Artwork";
+import { feedback } from "./feedback";
 import { useEffect, useState } from "react";
 import { AppState, ScrollView, StyleSheet, Text, View } from "react-native";
 import type {
@@ -9,7 +11,7 @@ import type { ComponentType } from "react";
 import type { Socket } from "socket.io-client";
 import { Action } from "./Form";
 import { AuthError, type PatientSession } from "./session";
-import { color } from "./theme";
+import { color, layout, typography } from "./theme";
 
 type Candidate = ConstructorParameters<
   typeof import("react-native-webrtc").RTCIceCandidate
@@ -293,16 +295,36 @@ export function NativeCall({
       <Text accessibilityRole="header" style={styles.title}>
         Video visit
       </Text>
-      <Text accessibilityLiveRegion="polite" style={styles.text}>
-        {labels[phase]}
-      </Text>
+      <View style={styles.status}>
+        <Icon name={phase === "failed" ? "videoOff" : "video"} size={18} />
+        <Text accessibilityLiveRegion="polite" style={styles.text}>
+          {labels[phase]}
+        </Text>
+      </View>
       {!!error && (
         <Text accessibilityRole="alert" style={styles.text}>
           {error}
         </Text>
       )}
-      {!covered && Video && remote && (
-        <Video style={styles.remote} streamURL={remote} objectFit="contain" />
+      {!covered && (
+        <View style={styles.stage}>
+          {Video && remote ? (
+            <Video
+              style={styles.remote}
+              streamURL={remote}
+              objectFit="contain"
+            />
+          ) : (
+            <View style={styles.waiting}>
+              <Icon name="video" size={38} tint={color.light} />
+              <Text style={styles.waitingText}>
+                {phase === "failed"
+                  ? "Call ended"
+                  : "The other participant’s video will appear here"}
+              </Text>
+            </View>
+          )}
+        </View>
       )}
       {!covered && Video && local && camera && (
         <Video
@@ -316,16 +338,20 @@ export function NativeCall({
         <View style={styles.actions}>
           <Action
             secondary
+            icon={mic ? "mic" : "micOff"}
             label={mic ? "Mute microphone" : "Unmute microphone"}
             onPress={() => {
+              void feedback("select");
               toggle(local.getAudioTracks(), !mic);
               setMic(!mic);
             }}
           />
           <Action
             secondary
+            icon={camera ? "video" : "videoOff"}
             label={camera ? "Turn off camera" : "Turn on camera"}
             onPress={() => {
+              void feedback("select");
               toggle(local.getVideoTracks(), !camera);
               setCamera(!camera);
             }}
@@ -346,6 +372,8 @@ export function NativeCall({
         />
       )}
       <Action
+        tone={phase === "failed" ? "normal" : "danger"}
+        icon={phase === "failed" ? "back" : "leave"}
         label={phase === "failed" ? "Back to visit" : "Leave video visit"}
         onPress={close}
       />
@@ -353,10 +381,32 @@ export function NativeCall({
   );
 }
 const styles = StyleSheet.create({
-  page: { padding: 20, gap: 16 },
-  title: { fontSize: 26, fontWeight: "700", color: color.ink },
-  text: { fontSize: 16, lineHeight: 22, color: color.muted },
-  remote: { width: "100%", height: 320, backgroundColor: color.deep },
-  preview: { width: 116, height: 152, backgroundColor: color.deep },
-  actions: { gap: 8 },
+  page: { padding: layout.gutter, gap: 14 },
+  title: typography.title,
+  text: { ...typography.caption, flexShrink: 1 },
+  status: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
+    alignSelf: "flex-start",
+    padding: 9,
+    borderRadius: 14,
+    backgroundColor: color.mint,
+  },
+  stage: {
+    backgroundColor: color.scrim,
+    borderRadius: layout.panelRadius,
+    overflow: "hidden",
+  },
+  waiting: {
+    minHeight: 164,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 10,
+    padding: 18,
+  },
+  waitingText: { color: color.light, fontSize: 15, textAlign: "center" },
+  remote: { width: "100%", height: 320, backgroundColor: color.scrim },
+  preview: { width: 96, height: 116, backgroundColor: color.deep },
+  actions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
 });

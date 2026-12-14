@@ -9,7 +9,7 @@ test("booking dates retain a full touch target and avoid a six-plus-one week", (
       assert.ok(daySize >= layout.target);
       assert.ok(
         daySize * dayColumns + 6 * (dayColumns - 1) <=
-          Math.min(width, 620) - 40,
+          Math.min(width, layout.contentMax) - layout.gutter * 2,
       );
       assert.ok(dayColumns <= 4 || dayColumns === 7);
     }
@@ -39,6 +39,9 @@ test("patient text and status colors retain readable contrast", () => {
     [color.accent, color.mint],
     [color.bronze, color.amber],
     [color.danger, color.paper],
+    [color.danger, color.dangerWash],
+    [color.inverse, color.deep],
+    [color.muted, color.surface],
     [color.placeholder, color.surface],
   ] as const) {
     const a = luminance(fg),

@@ -1,13 +1,15 @@
 # HealOS Patient design
 
-Use a quiet, modern patient dashboard. Give the next appointment the first screen, with a direct route to book and a short path to records. Keep the same four tabs between visits. Use native scrolling, platform back and a visible Back action on detail screens.
+## Patient dashboard
 
-## Visual system
+Use a quiet clinical dashboard for the Android-first patient app. Home starts with the next visit, then shows booking, messages, reports and bills. Appointments use a timeline, records use document rows, and account screens use a single focused form. Keep the four tabs, Android Back and a visible Back action. Put sign-out and local feedback settings under Profile.
 
-The patient app imports [theme.ts](src/theme.ts) for its native palette and layout rules. Use deep evergreen ink on cool paper, white surfaces, mint selection and warm gold for time-sensitive information. Use a label alongside every status color. Keep the aperture mark and use the hospital drawing for account screens and empty states.
+## Shared system
 
-Use the system typeface, bold 30–32 point page titles, 19 point section titles and regular 16 point body copy. Keep date and time together, use clinic time and allow long names to wrap. Use a four-point spacing grid with 20 point page gutters and 48 point minimum tap targets. Switch to stacked rows for larger system text.
+Retain the HealOS aperture and evergreen accent. Use warm white backgrounds, deep evergreen text, a dark appointment panel and mint selection. Reserve amber for pending states and red for cancelled or destructive states. Every status also has text. Use the platform typeface, large upright titles and tabular numerals for time and money. Use Lucide icons from a single component with visible labels on primary actions.
+
+Use `theme.ts` for color, core typography, geometry and motion. Use 20-point gutters, 48-point touch targets and wider content limits on tablets. Stack or wrap controls as text scales. Keep clinical copy, amounts and state labels visible without truncation.
 
 ## Interaction
 
-Give the primary action a solid fill and use descriptive verbs. Show focus on inputs and immediate press feedback. Use selection feedback on changed choices and success feedback only after the server confirms a save. Keep text feedback available without vibration. Avoid automatic transitions, marketing copy, placeholder patient facts and extra requests for decoration.
+Use native scrolling, virtualized lists and opacity or short translation for page transitions. Respect the OS reduce-motion setting. Provide distinct selection and success haptics. Play a short local tone only for confirmed actions, when sounds are enabled under Profile and when the device allows audio. The setting starts off and stores only a device preference. No playback in the privacy cover or during a video visit.

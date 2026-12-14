@@ -1,36 +1,73 @@
-// Hallmark · Patient workbench · modern minimal · evergreen
+// Hallmark · modern minimal · calm clinical dashboard · evergreen accents
 export const color = {
-  paper: "#F4F8F6",
+  paper: "#F5F7F3",
   surface: "#FFFFFF",
-  ink: "#102F2A",
-  muted: "#4A655F",
-  line: "#D6E4DF",
-  accent: "#076653",
-  deep: "#084B40",
-  focus: "#087662",
-  field: "#819B92",
-  placeholder: "#5D756E",
-  mint: "#DDF4EA",
-  pale: "#ECF6F0",
-  light: "#CEEBE0",
-  onDarkRule: "#428174",
-  gold: "#FFE3A0",
-  amber: "#FFF0CC",
-  bronze: "#735014",
-  danger: "#A12822",
-  sun: "#F6CF78",
-  grass: "#BBDBCC",
-  foliage: "#70AF97",
-  leaf: "#387862",
-  metal: "#A47B34",
-  glass: "#BCDCCF",
-  cream: "#FFFEF5",
+  ink: "#142822",
+  muted: "#4A6158",
+  line: "#D8E4DD",
+  accent: "#12604A",
+  deep: "#103C32",
+  focus: "#08684E",
+  field: "#82958B",
+  placeholder: "#5C7066",
+  mint: "#DDF3E7",
+  pale: "#EEF5EF",
+  light: "#D6EEE1",
+  onDarkRule: "#4A7669",
+  gold: "#FFE2A2",
+  amber: "#FFF0D6",
+  bronze: "#6D4615",
+  danger: "#A12925",
+  dangerWash: "#FBEAE7",
+  inverse: "#F4FFF8",
+  scrim: "#09261F",
 } as const;
-export const layout = { gutter: 20, target: 48, radius: 18 } as const;
 
-// Width is in logical points. Allow extra space for scaled labels and small screens.
+export const layout = {
+  gutter: 20,
+  target: 48,
+  radius: 20,
+  panelRadius: 26,
+  contentMax: 640,
+} as const;
+export const motion = { enter: 190, shift: 9 } as const;
+export const typography = {
+  title: {
+    fontSize: 34,
+    fontWeight: "700",
+    letterSpacing: -1.25,
+    color: color.ink,
+  },
+  section: {
+    fontSize: 21,
+    fontWeight: "700",
+    letterSpacing: -0.45,
+    color: color.ink,
+  },
+  label: { fontSize: 15, fontWeight: "600", color: color.ink },
+  body: { fontSize: 16, lineHeight: 24, color: color.ink },
+  caption: { fontSize: 14, lineHeight: 21, color: color.muted },
+  eyebrow: {
+    fontSize: 12,
+    fontWeight: "700",
+    letterSpacing: 1.1,
+    color: color.accent,
+  },
+  amount: {
+    fontSize: 26,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+    letterSpacing: -0.6,
+    color: color.ink,
+  },
+} as const;
+
+// Logical widths account for platform font scaling before squeezing labels.
 export function patientLayout(width: number, fontScale: number) {
-  const content = Math.min(width, 620) - layout.gutter * 2;
+  const content = Math.max(
+    layout.target,
+    Math.min(width, layout.contentMax) - layout.gutter * 2,
+  );
   const dayWidth = Math.max(layout.target, Math.ceil(34 * fontScale + 14));
   const dayColumns =
     ([7, 4, 3, 2, 1] as const).find(
@@ -41,6 +78,6 @@ export function patientLayout(width: number, fontScale: number) {
     daySize: Math.floor((content - (dayColumns - 1) * 6) / dayColumns),
     stackActions: content < 320 * fontScale,
     stackFilters: content < 272 * fontScale,
-    compactTabs: (Math.min(width, 620) - 24) / 4 < 68 * fontScale,
+    compactTabs: (Math.min(width, layout.contentMax) - 24) / 4 < 68 * fontScale,
   };
 }

@@ -2,7 +2,8 @@ import { MessageVisits } from "./MessageVisits";
 import { NativeCall } from "./NativeCall";
 import { VisitTools } from "./VisitTools";
 import { feedback } from "./feedback";
-import { color, patientLayout, layout } from "./theme";
+import { Reveal } from "./Motion";
+import { color, patientLayout, layout, typography } from "./theme";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -14,14 +15,13 @@ import {
   Text,
   View,
 } from "react-native";
-import Svg, { Path } from "react-native-svg";
 import type {
   LibraryKind,
   Visit,
   VisitDetail,
   VisitView,
 } from "@healos/shared";
-import { HealOSMark, Hospital, Icon } from "./Artwork";
+import { HealOSMark, Icon } from "./Artwork";
 import { BookVisit, Profile } from "./Care";
 import { Library } from "./Library";
 import { Action } from "./Form";
@@ -36,22 +36,10 @@ import {
 } from "./visit-display";
 
 const tabs = [
-  { id: "home", label: "Home", path: "M3 10.5 12 3l9 7.5V21h-6v-7H9v7H3Z" },
-  {
-    id: "upcoming",
-    label: "Upcoming",
-    path: "M4 5h16v16H4ZM8 3v4m8-4v4M4 10h16m-12 5h3m3 0h2",
-  },
-  {
-    id: "history",
-    label: "History",
-    path: "M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v6l4 2",
-  },
-  {
-    id: "records",
-    label: "Records",
-    path: "M3 6h7l2 2h9v12H3ZM12 11v6m-3-3h6",
-  },
+  { id: "home", label: "Home" },
+  { id: "upcoming", label: "Visits" },
+  { id: "history", label: "History" },
+  { id: "records", label: "Records" },
 ] as const;
 type Tab = "home" | VisitView;
 type Props = {
@@ -59,13 +47,11 @@ type Props = {
   exit: (lock?: boolean, info?: string) => void;
 };
 const shortcuts = [
-  ["book", "Book a visit"],
+  ["messages", "Messages"],
   ["reports", "Reports"],
   ["bills", "Bills"],
-  ["profile", "My profile"],
-  ["messages", "Messages"],
 ] as const;
-type Shortcut = (typeof shortcuts)[number][0];
+type Shortcut = (typeof shortcuts)[number][0] | "book";
 type ScreenProps = Props & {
   go: (destination: Shortcut) => void;
   tab: Tab;
@@ -153,10 +139,25 @@ export function Visits({
         ) : (
           <View style={s.brandRow}>
             <HealOSMark />
-            <Text style={s.brand}>HealOS</Text>
+            <View>
+              <Text style={s.brand}>HealOS</Text>
+              <Text style={s.brandCaption}>Patient portal</Text>
+            </View>
           </View>
         )}
-        <Action secondary label="Sign out" onPress={() => exit()} />
+        {!id && !tool && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="My profile"
+            onPress={() => {
+              void feedback("select");
+              setTool("profile");
+            }}
+            style={({ pressed }) => [s.accountButton, pressed && s.pressed]}
+          >
+            <Icon name="profile" size={25} />
+          </Pressable>
+        )}
       </View>
       {tool === "booking" ? (
         <BookVisit
@@ -179,7 +180,7 @@ export function Visits({
           }}
         />
       ) : tool === "profile" ? (
-        <Profile session={session} expire={expire} />
+        <Profile session={session} expire={expire} signOut={() => exit()} />
       ) : tab === "records" ? (
         <Library
           kind={kind}
@@ -194,8 +195,7 @@ export function Visits({
           <VisitContent
             go={(destination) => {
               void feedback("select");
-              if (destination === "profile") setTool("profile");
-              else if (destination === "messages") setTool("messages");
+              if (destination === "messages") setTool("messages");
               else if (destination === "book") setTool("booking");
               else {
                 setKind(destination);
@@ -234,25 +234,16 @@ export function Visits({
                 style={({ pressed }) => [
                   s.tab,
                   compactTabs && s.wideTab,
-                  selected && s.active,
                   pressed && s.pressed,
                 ]}
               >
-                <Svg
-                  width={23}
-                  height={23}
-                  viewBox="0 0 24 24"
-                  accessible={false}
-                >
-                  <Path
-                    d={item.path}
-                    stroke={selected ? color.accent : color.muted}
-                    strokeWidth={1.9}
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    fill="none"
+                <View style={[s.tabIcon, selected && s.active]}>
+                  <Icon
+                    name={item.id}
+                    size={22}
+                    tint={selected ? color.accent : color.muted}
                   />
-                </Svg>
+                </View>
                 <Text style={[s.tabLabel, selected && s.selected]}>
                   {item.label}
                 </Text>
@@ -360,130 +351,149 @@ function VisitContent({
         : "Upcoming visits";
   const { visits, loading, cursor, error } = state;
   return (
-    <FlatList<VisitDetail>
-      style={s.flex}
-      contentContainerStyle={s.page}
-      data={visits}
-      keyExtractor={(item) => item.id}
-      initialNumToRender={6}
-      maxToRenderPerBatch={6}
-      windowSize={5}
-      refreshing={loading === "refresh"}
-      onRefresh={() => void load("refresh")}
-      ListHeaderComponent={
-        <View style={s.heading}>
-          <View style={s.clinician}>
-            <View style={[s.flex, s.titleBlock]}>
-              <Text accessibilityRole="header" style={s.title}>
-                {title}
-              </Text>
-              <View style={s.inline}>
-                <Icon name="clock" size={16} tint={color.muted} />
-                <Text style={s.caption}>Clinic time · India (IST)</Text>
-              </View>
-            </View>
-            {(home || id) && (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={
-                  id ? "Refresh visit details" : "Refresh next visit"
-                }
-                accessibilityState={{ disabled: !!loading, busy: !!loading }}
-                disabled={!!loading}
-                onPress={() => void load("refresh")}
-                style={({ pressed }) => [s.refresh, pressed && s.pressed]}
-              >
-                <Icon name="refresh" />
-              </Pressable>
-            )}
-          </View>
-        </View>
-      }
-      renderItem={({ item }) =>
-        id ? (
-          <>
-            <Detail visit={item} />
-            <VisitTools
-              key={[item.id, item.date, item.status].join("-")}
-              refresh={() => void load("refresh")}
-              visit={item}
-              joinCall={() => joinCall(item.id)}
-              session={session}
-              expire={() => exit(false, "Please sign in again.")}
-            />
-          </>
-        ) : (
-          <VisitCard
-            visit={item}
-            featured={home}
-            onPress={() => open(item.id)}
-          />
-        )
-      }
-      ListEmptyComponent={
-        loading ? (
-          <ActivityIndicator
-            style={s.spinner}
-            accessibilityLabel="Loading appointments"
-            color={color.accent}
-            size="large"
-          />
-        ) : error ? undefined : (
-          <View style={s.card}>
+    <Reveal style={s.flex}>
+      <FlatList<VisitDetail>
+        style={s.flex}
+        contentContainerStyle={s.page}
+        data={visits}
+        keyExtractor={(item) => item.id}
+        initialNumToRender={6}
+        maxToRenderPerBatch={6}
+        windowSize={5}
+        refreshing={loading === "refresh"}
+        onRefresh={() => void load("refresh")}
+        ListHeaderComponent={
+          <View style={s.heading}>
             {home && (
-              <View style={s.art}>
-                <Hospital />
+              <View style={s.greeting}>
+                <Text style={typography.eyebrow}>YOUR CARE</Text>
+                <Text accessibilityRole="header" style={typography.title}>
+                  Care overview
+                </Text>
+                <Action
+                  label="Book a visit"
+                  icon="book"
+                  onPress={() => go("book")}
+                />
               </View>
             )}
-            <Text style={s.name}>
-              {tab === "history"
-                ? "No visit history yet"
-                : "No upcoming visits"}
-            </Text>
-            <Text style={s.copy}>
-              {tab === "history"
-                ? "Past and cancelled appointments will appear here."
-                : "When you have an appointment, you’ll see it here."}
-            </Text>
+            <View style={s.clinician}>
+              <View style={[s.flex, s.titleBlock]}>
+                <Text
+                  accessibilityRole="header"
+                  style={home ? s.section : s.title}
+                >
+                  {title}
+                </Text>
+                <View style={s.inline}>
+                  <Icon name="clock" size={16} tint={color.muted} />
+                  <Text style={s.caption}>Clinic time · India (IST)</Text>
+                </View>
+              </View>
+              {(home || id) && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    id ? "Refresh visit details" : "Refresh next visit"
+                  }
+                  accessibilityState={{ disabled: !!loading, busy: !!loading }}
+                  disabled={!!loading}
+                  onPress={() => void load("refresh")}
+                  style={({ pressed }) => [s.refresh, pressed && s.pressed]}
+                >
+                  <Icon name="refresh" />
+                </Pressable>
+              )}
+            </View>
           </View>
-        )
-      }
-      ListFooterComponent={
-        <View style={s.footer}>
-          {home && <QuickActions go={go} />}
-          {error ? (
+        }
+        renderItem={({ item }) =>
+          id ? (
             <>
-              <Text
-                accessibilityRole="alert"
-                accessibilityLiveRegion="polite"
-                style={s.error}
-              >
-                {error}
-              </Text>
-              <Action
-                label="Try again"
-                onPress={() => void load(cursor ? "more" : "first", cursor)}
+              <Detail visit={item} />
+              <VisitTools
+                key={[item.id, item.date, item.status].join("-")}
+                refresh={() => void load("refresh")}
+                visit={item}
+                joinCall={() => joinCall(item.id)}
+                session={session}
+                expire={() => exit(false, "Please sign in again.")}
               />
             </>
-          ) : cursor ? (
-            <Action
-              secondary
-              label="Load more visits"
-              busy={loading === "more"}
-              disabled={Boolean(loading)}
-              onPress={() => void load("more", cursor)}
+          ) : (
+            <VisitCard
+              visit={item}
+              featured={home}
+              onPress={() => open(item.id)}
             />
-          ) : !loading && !home ? (
-            <Action
-              secondary
-              label="Refresh"
-              onPress={() => void load("refresh")}
+          )
+        }
+        ListEmptyComponent={
+          loading ? (
+            <ActivityIndicator
+              style={s.spinner}
+              accessibilityLabel="Loading appointments"
+              color={color.accent}
+              size="large"
             />
-          ) : null}
-          {home && <Notices session={session} exit={exit} />}
-        </View>
-      }
-    />
+          ) : error ? undefined : (
+            <View style={s.card}>
+              <View style={s.iconTile}>
+                <Icon
+                  name={tab === "history" ? "history" : "calendarSearch"}
+                  size={24}
+                />
+              </View>
+              <Text style={s.name}>
+                {tab === "history"
+                  ? "No visit history yet"
+                  : "No upcoming visits"}
+              </Text>
+              <Text style={s.copy}>
+                {tab === "history"
+                  ? "Past and cancelled appointments will appear here."
+                  : "When you have an appointment, you’ll see it here."}
+              </Text>
+            </View>
+          )
+        }
+        ListFooterComponent={
+          <View style={s.footer}>
+            {home && <QuickActions go={go} />}
+            {error ? (
+              <>
+                <Text
+                  accessibilityRole="alert"
+                  accessibilityLiveRegion="polite"
+                  style={s.error}
+                >
+                  {error}
+                </Text>
+                <Action
+                  label="Try again"
+                  onPress={() => void load(cursor ? "more" : "first", cursor)}
+                />
+              </>
+            ) : cursor ? (
+              <Action
+                secondary
+                label="Load more visits"
+                busy={loading === "more"}
+                disabled={Boolean(loading)}
+                onPress={() => void load("more", cursor)}
+              />
+            ) : !loading && !home ? (
+              <Action
+                secondary
+                label="Refresh"
+                onPress={() => void load("refresh")}
+              />
+            ) : null}
+            {home && <Notices session={session} exit={exit} />}
+          </View>
+        }
+      />
+    </Reveal>
   );
 }
 
@@ -493,7 +503,7 @@ function QuickActions({ go }: Pick<ScreenProps, "go">) {
   return (
     <View style={s.actions}>
       <Text style={s.section} accessibilityRole="header">
-        Quick actions
+        Care tools
       </Text>
       <View style={s.shortcuts}>
         {shortcuts.map(([key, label]) => (
@@ -503,30 +513,20 @@ function QuickActions({ go }: Pick<ScreenProps, "go">) {
             onPress={() => go(key)}
             style={({ pressed }) => [
               s.shortcut,
-              stackActions && s.half,
+              (stackActions || key === "messages") && s.fullShortcut,
               pressed && s.pressed,
             ]}
           >
-            <View
-              style={[
-                s.iconTile,
-                key === "book" && s.bookTile,
-                key === "bills" && s.billTile,
-              ]}
-            >
-              <Icon
-                name={key}
-                size={25}
-                tint={
-                  key === "book"
-                    ? color.surface
-                    : key === "bills"
-                      ? color.bronze
-                      : color.accent
-                }
-              />
+            <View style={s.iconTile}>
+              <Icon name={key} size={22} />
             </View>
-            <Text style={s.shortLabel}>{label}</Text>
+            <View style={s.flex}>
+              <Text style={s.shortLabel}>{label}</Text>
+              {key === "messages" && (
+                <Text style={typography.caption}>Your care conversations</Text>
+              )}
+            </View>
+            {key === "messages" && <Icon name="arrow" size={17} />}
           </Pressable>
         ))}
       </View>
@@ -618,10 +618,11 @@ function Notices({ session, exit }: Props) {
   );
 }
 function Status({ visit }: { visit: Visit }) {
-  const warm = visit.status === "PENDING" || visit.status === "CANCELLED";
+  const warm = visit.status === "PENDING";
+  const cancelled = visit.status === "CANCELLED";
   return (
-    <View style={[s.pill, warm && s.warm]}>
-      <Text style={[s.badge, warm && s.brown]}>
+    <View style={[s.pill, warm && s.warm, cancelled && s.cancelled]}>
+      <Text style={[s.badge, warm && s.brown, cancelled && s.cancelledText]}>
         {statusLabel[visit.status]}
       </Text>
     </View>
@@ -648,40 +649,27 @@ function VisitCard({
         pressed && s.pressed,
       ]}
     >
-      {featured && (
-        <View pointerEvents="none" style={s.curves}>
-          <Svg
-            width={180}
-            height={164}
-            viewBox="0 0 180 164"
-            fill="none"
-            accessible={false}
-          >
-            {Array.from({ length: 8 }, (_, i) => (
-              <Path
-                key={i}
-                d={`M${i * 11} -5 Q${32 + i * 10} 80 185 ${88 + i * 10}`}
-                stroke={color.onDarkRule}
-                opacity={0.45}
-              />
-            ))}
-          </Svg>
-        </View>
-      )}
       <View style={s.line}>
-        <Text style={[s.category, featured && s.gold]}>
-          {visitType[visit.type]}
-        </Text>
+        <View style={s.inline}>
+          <Icon
+            name={visit.type === "TELECONSULT" ? "video" : "upcoming"}
+            size={18}
+            tint={featured ? color.light : color.accent}
+          />
+          <Text style={[s.category, featured && s.light]}>
+            {visitType[visit.type]}
+          </Text>
+        </View>
         <Status visit={visit} />
       </View>
       <Text style={[s.date, featured && s.heroDate]}>
         {clinicDate(visit.date)}
       </Text>
-      <Text style={[s.time, featured && s.white]}>{slot(visit)}</Text>
+      <Text style={[s.time, featured && s.white]}>{slot(visit)} IST</Text>
       <View style={[s.divider, featured && s.darkLine]} />
       <View style={s.clinician}>
         <View style={s.avatar}>
-          <Icon name="profile" size={23} />
+          <Icon name="doctor" size={23} />
         </View>
         <View style={s.flex}>
           <Text style={[s.name, featured && s.white]}>{doctor(visit)}</Text>
@@ -770,7 +758,6 @@ const s = StyleSheet.create({
     gap: 8,
     flexWrap: "wrap",
   },
-  curves: { position: "absolute", top: 0, right: 0 },
   clinician: { flexDirection: "row", alignItems: "center", gap: 12 },
   avatar: {
     height: 44,
@@ -780,37 +767,42 @@ const s = StyleSheet.create({
     borderRadius: 22,
     backgroundColor: color.pale,
   },
-  actions: { gap: 16, marginTop: 8, marginBottom: 16 },
-  section: {
-    fontSize: 21,
-    letterSpacing: -0.5,
-    fontWeight: "700",
-    color: color.ink,
-  },
-  shortcuts: {
+  actions: { gap: 12, marginTop: 10, marginBottom: 18 },
+  section: typography.section,
+  shortcuts: { flexDirection: "row", gap: 10, flexWrap: "wrap" },
+  shortcut: {
+    flexBasis: "46%",
+    flexGrow: 1,
+    minHeight: 64,
     flexDirection: "row",
-    justifyContent: "space-between",
-    flexWrap: "wrap",
-    rowGap: 16,
+    alignItems: "center",
+    gap: 10,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: color.line,
+    borderRadius: layout.radius,
+    backgroundColor: color.surface,
   },
-  shortcut: { alignItems: "center", gap: 9, width: "25%" },
-  half: { width: "50%" },
+  fullShortcut: { flexBasis: "100%" },
   iconTile: {
-    height: 54,
-    width: 54,
-    borderRadius: 18,
-    backgroundColor: color.mint,
+    width: 42,
+    height: 42,
+    borderRadius: 14,
+    backgroundColor: color.pale,
     alignItems: "center",
     justifyContent: "center",
   },
-  bookTile: { backgroundColor: color.accent },
-  billTile: { backgroundColor: color.amber },
-  shortLabel: {
-    fontSize: 14,
-    fontWeight: "600",
-    color: color.ink,
-    textAlign: "center",
+  shortLabel: typography.label,
+  accountButton: {
+    width: layout.target,
+    height: layout.target,
+    borderRadius: layout.target / 2,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: color.mint,
   },
+  brandCaption: { fontSize: 12, color: color.muted, fontWeight: "600" },
+  greeting: { gap: 8, marginBottom: 16 },
   notice: {
     borderTopWidth: 1,
     borderColor: color.line,
@@ -823,7 +815,7 @@ const s = StyleSheet.create({
     backgroundColor: color.paper,
     flex: 1,
     width: "100%",
-    maxWidth: 620,
+    maxWidth: layout.contentMax,
     alignSelf: "center",
   },
   header: {
@@ -831,8 +823,9 @@ const s = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     paddingHorizontal: 18,
-    paddingTop: 6,
-    paddingBottom: 4,
+    paddingTop: 8,
+    paddingBottom: 8,
+    minHeight: 64,
     flexWrap: "wrap",
   },
   brandRow: { flexDirection: "row", alignItems: "center", gap: 6 },
@@ -840,18 +833,7 @@ const s = StyleSheet.create({
   cover: { flex: 1, justifyContent: "center", alignItems: "center", gap: 8 },
   page: { flexGrow: 1, paddingHorizontal: layout.gutter, paddingBottom: 16 },
   heading: { gap: 5, paddingTop: 14, paddingBottom: 16 },
-  art: {
-    width: "88%",
-    aspectRatio: 320 / 166,
-    alignSelf: "center",
-    marginBottom: 8,
-  },
-  title: {
-    fontSize: 31,
-    fontWeight: "700",
-    letterSpacing: -0.8,
-    color: color.deep,
-  },
+  title: typography.title,
   caption: { fontSize: 15, lineHeight: 22, color: color.muted },
   card: {
     borderColor: color.line,
@@ -885,10 +867,17 @@ const s = StyleSheet.create({
   badge: { fontSize: 13, fontWeight: "700", color: color.accent },
   warm: { backgroundColor: color.amber },
   brown: { color: color.bronze },
+  cancelled: { backgroundColor: color.dangerWash },
+  cancelledText: { color: color.danger },
   category: { fontSize: 14, fontWeight: "600", color: color.muted },
   date: { color: color.deep, fontWeight: "700", fontSize: 21, marginTop: 8 },
-  heroDate: { color: color.surface, fontSize: 26, letterSpacing: -0.6 },
-  time: { fontSize: 18, fontWeight: "500", color: color.accent },
+  heroDate: { color: color.inverse, fontSize: 27, letterSpacing: -0.8 },
+  time: {
+    fontSize: 17,
+    fontWeight: "600",
+    color: color.accent,
+    fontVariant: ["tabular-nums"],
+  },
   white: { color: color.surface },
   light: { color: color.light },
   gold: { color: color.gold },
@@ -924,6 +913,13 @@ const s = StyleSheet.create({
     borderRadius: 16,
     paddingVertical: 7,
     gap: 4,
+  },
+  tabIcon: {
+    height: 30,
+    minWidth: 46,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 15,
   },
   active: { backgroundColor: color.mint },
   tabLabel: {

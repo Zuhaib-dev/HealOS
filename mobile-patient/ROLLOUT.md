@@ -14,7 +14,7 @@ npm test -w @healos/mobile-patient
 npm run stage:internal -w @healos/mobile-patient
 ```
 
-The staging script checks the explicit `EXPO_PUBLIC_API_ORIGIN`, development identifiers and Android backup setting and exports both bundles. Confirm the origin belongs to the intended environment. [The internal build profile](./eas.json) targets an Android APK and iOS Simulator. Configure the same origin in the build environment. Check the archive excludes server secrets, local environments, private uploads and signing material before using any external build service. Confirm the signing owner and identifiers before distribution. Never ship a debug key or simulator artifact to patients.
+The staging script checks the explicit `EXPO_PUBLIC_API_ORIGIN`, development identifiers, blocked Android permissions and backup setting and exports both bundles. Confirm the origin belongs to the intended environment. [The internal build profile](./eas.json) targets an Android APK and iOS Simulator. Configure the same origin in the build environment. Check the archive excludes server secrets, local environments, private uploads and signing material before using any external build service. Confirm the signing owner and identifiers before distribution. Inspect the merged APK manifest for storage, photo access and overlay permissions after every SDK upgrade. Never ship a debug key or simulator artifact to patients.
 
 ## Release gates
 

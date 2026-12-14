@@ -10,13 +10,23 @@ if (!origin || origin !== process.env.EXPO_PUBLIC_API_ORIGIN) {
     "Set EXPO_PUBLIC_API_ORIGIN to the approved HTTPS pilot origin without a trailing slash.",
   );
 }
+// Screenshot prevention uses the secure window flag. No photo library access is needed.
+const blocked = [
+  "READ_EXTERNAL_STORAGE",
+  "WRITE_EXTERNAL_STORAGE",
+  "READ_MEDIA_IMAGES",
+  "SYSTEM_ALERT_WINDOW",
+];
 if (
+  !blocked.every((name) =>
+    expo.android?.blockedPermissions?.includes("android.permission." + name),
+  ) ||
   expo.android?.allowBackup !== false ||
   expo.android.package !== "com.healos.patient.dev" ||
   expo.ios?.bundleIdentifier !== "com.healos.patient.dev"
 ) {
   throw Error(
-    "Review internal app identifiers and Android backup settings before staging.",
+    "Review internal app identifiers, permissions and Android backup settings before staging.",
   );
 }
 console.log(

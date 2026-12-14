@@ -205,3 +205,115 @@ it("rejects invalid handshakes, isolates patients and teleconsults and rechecks 
     await gateway.close();
   }
 });
+
+it("allows only an active, owned mobile video visit and revokes its signaling when the session ends", async () => {
+  const http = createServer();
+  const gateway = initSocketIO(http);
+  const clients: Socket[] = [];
+  const original = envConfig.MOBILE_VIDEO;
+  try {
+    await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
+    const url = "http://127.0.0.1:" + (http.address() as AddressInfo).port;
+    async function connect(
+      auth: object,
+      expected: "connect" | "connect_error",
+      web = false,
+    ) {
+      const client = io(url, {
+        auth,
+        autoConnect: false,
+        forceNew: true,
+        reconnection: false,
+        transports: ["websocket"],
+        extraHeaders: web ? { Origin: "http://localhost:3000" } : {},
+      });
+      clients.push(client);
+      const ready = waitFor(client, expected);
+      client.connect();
+      await ready;
+      return client;
+    }
+    const a = await account(),
+      stranger = await account(),
+      d = await account(UserRole.DOCTOR);
+    const model = {
+      patient: a.user.id,
+      doctor: d.user.id,
+      type: "TELECONSULT",
+      status: "CONFIRMED",
+      department: "Demo",
+      date: "2099-01-01",
+      reason: "Example",
+    };
+    const [one, two] = await Appointment.create([
+      { ...model, timeSlot: "11:00" },
+      { ...model, timeSlot: "12:00" },
+    ]);
+    const session = (await startSession(a.user))!;
+    const other = (await startSession(stranger.user))!;
+    const open = (id: string, token = session.token) =>
+      api
+        .post("/api/v1/appointments/" + id + "/mobile-call")
+        .auth(token, { type: "bearer" })
+        .send({});
+    await open(one!.id).expect(403);
+    envConfig.MOBILE_VIDEO = "pilot";
+    await open(one!.id, other.token).expect(404);
+    await open(one!.id, a.web).expect(403);
+    await Appointment.updateOne(
+      { _id: two!._id },
+      { paymentStatus: "PENDING_ONLINE" },
+    );
+    await open(two!.id).expect(404);
+    await Appointment.updateOne({ _id: two!._id }, { paymentStatus: "PAID" });
+    const { ticket } = (
+      await open(one!.id)
+        .expect(200)
+        .expect("Cache-Control", /no-store/)
+    ).body;
+    const doctor = await connect({ token: d.web }, "connect", true);
+    const patient = await connect({ callTicket: ticket }, "connect");
+    await connect({ callTicket: session.token }, "connect_error");
+    await open(two!.id, ticket).expect(401);
+    expect(
+      gateway.sockets.adapter.rooms.get("patient")?.has(patient.id!),
+    ).toBeFalsy();
+    const mobileReady = waitFor(patient, "webrtc:room_state");
+    patient.emit("webrtc:join_call", two!.id);
+    patient.emit("webrtc:join_call", one!.id);
+    expect(await mobileReady).toEqual({ participantPresent: false });
+    expect(
+      gateway.sockets.adapter.rooms.get("call:" + two!.id),
+    ).toBeUndefined();
+    const webReady = waitFor(doctor, "webrtc:room_state");
+    doctor.emit("webrtc:join_call", one!.id);
+    expect(await webReady).toEqual({ participantPresent: true });
+    const offer = waitFor(patient, "webrtc:offer");
+    doctor.emit("webrtc:offer", {
+      appointmentId: one!.id,
+      offer: { type: "offer", sdp: "synthetic-offer" },
+    });
+    expect(await offer).toMatchObject({ offer: { type: "offer" } });
+    const answer = waitFor(doctor, "webrtc:answer");
+    patient.emit("webrtc:answer", {
+      appointmentId: one!.id,
+      answer: { type: "answer", sdp: "synthetic-answer" },
+    });
+    expect(await answer).toMatchObject({ answer: { type: "answer" } });
+    const ended = waitFor(patient, "disconnect");
+    await api
+      .post("/api/v1/auth/mobile/logout")
+      .send({ refreshToken: session.refreshToken })
+      .expect(204);
+    doctor.emit("webrtc:offer", {
+      appointmentId: one!.id,
+      offer: { type: "offer", sdp: "synthetic-offer" },
+    });
+    await ended;
+    await connect({ callTicket: ticket }, "connect_error");
+  } finally {
+    envConfig.MOBILE_VIDEO = original;
+    for (const socket of clients) socket.disconnect();
+    await gateway.close();
+  }
+});

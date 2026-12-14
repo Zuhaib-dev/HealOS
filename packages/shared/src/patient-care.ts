@@ -107,3 +107,21 @@ export const messageVisits = z
       .max(20),
   })
   .strict();
+
+export const callAccess = z
+  .object({
+    success: z.literal(true),
+    ticket: z.string().min(1).max(2048),
+    iceServers: z
+      .array(
+        z
+          .object({
+            urls: z.string().min(1).max(256),
+            username: z.string().max(128).optional(),
+            credential: z.string().max(128).optional(),
+          })
+          .strict(),
+      )
+      .max(2),
+  })
+  .strict();

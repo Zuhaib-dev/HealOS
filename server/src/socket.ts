@@ -2,11 +2,19 @@ import type { Server as HttpServer } from "node:http";
 import { Server, type Socket } from "socket.io";
 import jwt from "jsonwebtoken";
 import { z } from "zod";
+import { MobileSession } from "./models/mobile-session.model.js";
+import { mobileAllowed } from "./services/mobile-session.service.js";
+import {
+  callableVisit,
+  mobileCallClaims,
+  mobileVideoEnabled,
+} from "./services/mobile-call.service.js";
 import { envConfig } from "./config/env.js";
 import {
   Appointment,
   DiagnosticOrder,
   Invoice,
+  PatientProfile,
   User,
   UserRole,
 } from "./models/index.js";
@@ -22,6 +30,30 @@ const claims = z.object({
   sid: z.never().optional(),
 });
 type Identity = z.infer<typeof claims>;
+type MobileCall = z.infer<typeof mobileCallClaims>;
+const mobileCall = (socket: Socket): MobileCall | undefined =>
+  socket.data.mobileCall;
+async function currentMobileCall(socket: Socket) {
+  const call = mobileCall(socket);
+  if (!call) return true;
+  if (!mobileVideoEnabled() || !mobileAllowed(call.userId)) return false;
+  const [session, profile, visit] = await Promise.all([
+    MobileSession.exists({
+      _id: call.sid,
+      user: call.userId,
+      role: UserRole.PATIENT,
+      tokenVersion: call.tokenVersion,
+      expiresAt: { $gt: new Date() },
+    }),
+    PatientProfile.exists({ user: call.userId, isComplete: true }),
+    Appointment.exists({
+      ...callableVisit,
+      _id: call.appointmentId,
+      patient: call.userId,
+    }),
+  ]);
+  return Boolean(session && profile && visit);
+}
 function identity(socket: Socket): Identity {
   return socket.data.identity;
 }
@@ -47,13 +79,19 @@ async function authorized(sockets: Socket[]) {
     .select("role tokenVersion isEmailVerified")
     .lean();
   const byId = new Map(users.map((u) => [String(u._id), u]));
-  return sockets.filter((s) => {
-    if (!current(s, byId.get(identity(s).userId))) {
-      s.disconnect(true);
-      return false;
-    }
-    return s.connected;
-  });
+  const results = await Promise.all(
+    sockets.map(async (s) => {
+      if (
+        !current(s, byId.get(identity(s).userId)) ||
+        !(await currentMobileCall(s))
+      ) {
+        s.disconnect(true);
+        return false;
+      }
+      return s.connected;
+    }),
+  );
+  return sockets.filter((_socket, index) => results[index]);
 }
 
 const signal = z.discriminatedUnion("type", [
@@ -89,10 +127,12 @@ function enableCalls(server: Server, socket: Socket) {
     });
   }
   async function participants(id: string) {
+    if (mobileCall(socket) && mobileCall(socket)?.appointmentId !== id) return;
     const appointment = await Appointment.findOne({
       _id: id,
       type: "TELECONSULT",
       status: { $in: ["CONFIRMED", "IN_PROGRESS"] },
+      paymentStatus: { $ne: "PENDING_ONLINE" },
     })
       .select("patient doctor")
       .lean();
@@ -139,6 +179,7 @@ function enableCalls(server: Server, socket: Socket) {
         .object({ appointmentId: objectId })
         .passthrough()
         .parse(value);
+      if (key === "offer" && mobileCall(socket)) return;
       if (!socket.rooms.has("call:" + body.appointmentId)) return;
       const payload =
         key === "candidate" ? ice.parse(body[key]) : signal.parse(body[key]);
@@ -159,13 +200,46 @@ function enableCalls(server: Server, socket: Socket) {
     for (const peer of (await participants(id)) ?? [])
       peer.emit("webrtc:user_left", identity(socket).userId);
   });
+  socket.on("disconnecting", () => {
+    const ids = Array.from(socket.rooms)
+      .filter((room) => room.startsWith("call:"))
+      .map((room) => room.slice(5));
+    const { role, userId } = identity(socket);
+    for (const id of ids) {
+      const peerIds = Array.from(
+        server.sockets.adapter.rooms.get("call:" + id) ?? [],
+      );
+      const peers = peerIds
+        .map((key) => server.sockets.sockets.get(key))
+        .filter((peer): peer is Socket =>
+          Boolean(peer && peer !== socket && identity(peer).role !== role),
+        );
+      void Appointment.findById(id)
+        .select("patient doctor")
+        .lean()
+        .then(async (appointment) => {
+          if (!appointment) return;
+          for (const peer of await authorized(peers)) {
+            const expected =
+              role === "PATIENT" ? appointment.doctor : appointment.patient;
+            if (String(expected) === identity(peer).userId)
+              peer.emit("webrtc:user_left", userId);
+          }
+        })
+        .catch(() => undefined);
+    }
+  });
 }
 
 export function initSocketIO(http: HttpServer) {
   const origins =
     envConfig.NODE_ENV === "production"
       ? [new URL(envConfig.CLIENT_URL).origin]
-      : ["http://localhost:3000", "http://127.0.0.1:3000"];
+      : [
+          "http://localhost:3000",
+          "http://127.0.0.1:3000",
+          ...(envConfig.DEV_WEB_ORIGIN ? [envConfig.DEV_WEB_ORIGIN] : []),
+        ];
   const server = new Server(http, {
     cors: { origin: origins, credentials: true },
     maxHttpBufferSize: 96000,
@@ -174,6 +248,33 @@ export function initSocketIO(http: HttpServer) {
   server.use(async (socket, next) => {
     try {
       const { origin, cookie } = socket.handshake.headers;
+      const ticket = socket.handshake.auth?.callTicket;
+      if (ticket !== undefined) {
+        if (typeof ticket !== "string" || ticket.length > 2048) throw Error();
+        const call = mobileCallClaims.parse(
+          jwt.verify(ticket, envConfig.JWT_SECRET, {
+            audience: "healos-mobile-call",
+            algorithms: ["HS256"],
+          }),
+        );
+        socket.data.mobileCall = call;
+        socket.data.identity = {
+          userId: call.userId,
+          tokenVersion: call.tokenVersion,
+          role: UserRole.PATIENT,
+          exp: call.exp,
+        };
+        const user = await User.findById(call.userId)
+          .select("role tokenVersion isEmailVerified")
+          .lean();
+        if (
+          !current(socket, user ?? undefined) ||
+          !(await currentMobileCall(socket))
+        )
+          throw Error();
+        next();
+        return;
+      }
       if (!origin || !origins.includes(origin)) throw Error();
       const raw =
         socket.handshake.auth?.token ??
@@ -196,7 +297,22 @@ export function initSocketIO(http: HttpServer) {
   });
   server.on("connection", (socket) => {
     const auth = identity(socket);
-    void socket.join(["user:" + auth.userId, auth.role.toLowerCase()]);
+    if (mobileCall(socket)) {
+      // Media peers also close when the session or visit is revoked while idle.
+      let checking = false;
+      const check = setInterval(() => {
+        if (checking) return;
+        checking = true;
+        void authorized([socket])
+          .catch(() => socket.disconnect(true))
+          .finally(() => {
+            checking = false;
+          });
+      }, 15_000);
+      socket.once("disconnect", () => clearInterval(check));
+    } else {
+      void socket.join(["user:" + auth.userId, auth.role.toLowerCase()]);
+    }
     enableCalls(server, socket);
   });
   return server;

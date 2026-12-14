@@ -1,3 +1,4 @@
+import { mobileVideoEnabled } from "../services/mobile-call.service.js";
 import { createHmac } from "node:crypto";
 import type { RequestHandler } from "express";
 import type { FilterQuery } from "mongoose";
@@ -136,6 +137,13 @@ export function readVisits(mode: Mode): RequestHandler {
             visit: {
               ...row,
               canRequestChange,
+              nativeVideo:
+                req.mobileSessionId &&
+                mobileVideoEnabled() &&
+                row.type === "TELECONSULT" &&
+                ["CONFIRMED", "IN_PROGRESS"].includes(row.status)
+                  ? true
+                  : undefined,
               changeState: canRequestChange ? row.change?.state : undefined,
               cancellation:
                 row.paymentMethod === "ONLINE" &&

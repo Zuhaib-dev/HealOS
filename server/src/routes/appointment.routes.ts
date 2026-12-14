@@ -1,3 +1,4 @@
+import { openMobileCall } from "../services/mobile-call.service.js";
 import { careLimit } from "../middleware/rate-limit.js";
 import { Router } from "express";
 import {
@@ -58,6 +59,14 @@ router.get(
   patientAccess,
   requireRole([UserRole.PATIENT]),
   listMessageVisits,
+);
+router.post(
+  "/:id/mobile-call",
+  verifyToken,
+  patientAccess,
+  requireRole([UserRole.PATIENT]),
+  careLimit("mobile-call", 8),
+  openMobileCall,
 );
 const participants = [
   verifyToken,

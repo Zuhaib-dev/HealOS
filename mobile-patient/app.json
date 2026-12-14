@@ -20,6 +20,12 @@
     "android": {
       "package": "com.healos.patient.dev",
       "allowBackup": false,
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.MODIFY_AUDIO_SETTINGS",
+        "android.permission.ACCESS_NETWORK_STATE"
+      ],
       "blockedPermissions": [
         "android.permission.READ_EXTERNAL_STORAGE",
         "android.permission.WRITE_EXTERNAL_STORAGE",
@@ -29,7 +35,11 @@
     },
     "ios": {
       "bundleIdentifier": "com.healos.patient.dev",
-      "supportsTablet": false
+      "supportsTablet": false,
+      "infoPlist": {
+        "NSCameraUsageDescription": "Use your camera during a HealOS video visit.",
+        "NSMicrophoneUsageDescription": "Use your microphone during a HealOS video visit."
+      }
     },
     "icon": "./assets/icon.png"
   }

@@ -84,6 +84,18 @@ const envSchema = z
     ADMIN_EMAIL: z.string().optional(),
 
     // Razorpay
+    MOBILE_VIDEO: z.enum(["off", "pilot"]).default("off"),
+    MOBILE_VIDEO_STUN_URL: z
+      .string()
+      .max(256)
+      .regex(/^stuns?:[^\s]+$/)
+      .optional(),
+    MOBILE_VIDEO_TURN_URL: z
+      .string()
+      .max(256)
+      .regex(/^turns?:[^\s]+$/)
+      .optional(),
+    MOBILE_VIDEO_TURN_SECRET: z.string().min(16).optional(),
     MOBILE_CHECKOUT: z.enum(["off", "sandbox"]).default("off"),
     RAZORPAY_KEY_ID: z.string().optional(),
     RAZORPAY_KEY_SECRET: z.string().optional(),

@@ -1,5 +1,6 @@
 import {
   API_PREFIX,
+  callAccess,
   messageVisits,
   checkoutAvailability,
   checkoutCallback,
@@ -371,6 +372,20 @@ export class PatientSession {
       throw new AuthError(502);
     return result.data;
   }
+  async openMobileCall(id: string) {
+    if (!this.origin?.startsWith("https://")) throw new AuthError(403);
+    const generation = this.generation;
+    const response = callAccess.parse(
+      await this.write(
+        "/appointments/" + visitId.parse(id) + "/mobile-call",
+        {},
+        "POST",
+      ),
+    );
+    this.ensureCurrent(generation);
+    return { ...response, origin: this.origin };
+  }
+
   async messageVisits(signal?: AbortSignal) {
     return messageVisits.parse(
       await this.read("/appointments/message-visits", signal),

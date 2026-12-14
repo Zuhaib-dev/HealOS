@@ -528,7 +528,7 @@ export function ClinicPanel() {
                               }
                               className="hairline mono-label bg-primary/15 text-primary border-primary/30 px-2.5 py-1 text-xs rounded font-bold hover:opacity-80"
                             >
-                              Mark Completed
+                              Start consultation
                             </button>
                           </>
                         )}

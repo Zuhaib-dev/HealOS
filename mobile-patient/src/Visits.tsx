@@ -1,4 +1,5 @@
 import { MessageVisits } from "./MessageVisits";
+import { NativeCall } from "./NativeCall";
 import { VisitTools } from "./VisitTools";
 import { feedback } from "./feedback";
 import { color, patientLayout, layout } from "./theme";
@@ -70,6 +71,7 @@ type ScreenProps = Props & {
   tab: Tab;
   id?: string;
   open: (id: string) => void;
+  joinCall: (id: string) => void;
 };
 
 export function Visits({
@@ -88,10 +90,16 @@ export function Visits({
   const [tab, setTab] = useState<Tab | "records">("home");
   const [kind, setKind] = useState<LibraryKind>("consultations");
   const [id, open] = useState<string>();
+  const [call, setCall] = useState<string>();
+  const endCall = useCallback(() => setCall(undefined), []);
   useEffect(() => {
     const subscription = BackHandler.addEventListener(
       "hardwareBackPress",
       () => {
+        if (call) {
+          endCall();
+          return true;
+        }
         if (bookingBack.current?.()) return true;
         if (tool) {
           setTool(undefined);
@@ -109,7 +117,16 @@ export function Visits({
       },
     );
     return () => subscription.remove();
-  }, [tab, id, tool]);
+  }, [tab, id, tool, call, endCall]);
+  if (call)
+    return (
+      <NativeCall
+        id={call}
+        session={session}
+        close={endCall}
+        covered={covered}
+      />
+    );
   if (covered)
     return (
       <View style={s.cover}>
@@ -189,6 +206,7 @@ export function Visits({
             tab={tab}
             id={id}
             open={open}
+            joinCall={setCall}
             session={session}
             exit={exit}
           />
@@ -267,7 +285,15 @@ function errorMessage(error: unknown) {
 
 // Remount on navigation or foreground return. Neither the rows nor the
 // cursor survive sign-out, backgrounding or an account change.
-function VisitContent({ go, tab, id, open, session, exit }: ScreenProps) {
+function VisitContent({
+  go,
+  tab,
+  id,
+  open,
+  session,
+  exit,
+  joinCall,
+}: ScreenProps) {
   const [state, setState] = useState<State>(empty);
   const active = useRef<AbortController | null>(null);
   const load = useCallback(
@@ -381,6 +407,7 @@ function VisitContent({ go, tab, id, open, session, exit }: ScreenProps) {
               key={[item.id, item.date, item.status].join("-")}
               refresh={() => void load("refresh")}
               visit={item}
+              joinCall={() => joinCall(item.id)}
               session={session}
               expire={() => exit(false, "Please sign in again.")}
             />

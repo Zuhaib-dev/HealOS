@@ -39,6 +39,7 @@ export const visitPageResponse = envelope.extend({
 });
 export const visitDetailResponse = envelope.extend({
   visit: visit.extend({
+    nativeVideo: z.literal(true).optional(),
     canRequestChange: z.boolean().optional(),
     changeState: z.enum(["WAITING", "DECLINED"]).optional(),
     cancellation: z.enum(["RECEPTION", "PORTAL"]).optional(),

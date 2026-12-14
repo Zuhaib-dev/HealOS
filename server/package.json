@@ -12,6 +12,7 @@
     "lint:fix": "eslint \"src/**/*.ts\" --fix",
     "typecheck": "tsc --noEmit",
     "clean": "rm -rf dist",
+    "seed:mobile-video": "tsx src/scripts/seed-mobile-video.ts",
     "test": "jest",
     "test:watch": "jest --watch"
   },

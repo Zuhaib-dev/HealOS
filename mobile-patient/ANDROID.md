@@ -54,3 +54,22 @@ After a browser action, reopen or refresh the mobile screen. Run checkout and a 
 Use a Phase Two APK and a development Express instance with `MOBILE_CHECKOUT=sandbox`, a Razorpay test key ID, and its matching server-side secret. Keep the secret in the server environment. The mobile endpoint is disabled by default and unavailable in production. It accepts only invoices of the verified, onboarded patient using that session.
 
 Open **Records → Bills**, choose an unpaid invoice, then select **Pay invoice in test mode**. Complete checkout with Razorpay test payment details and confirm that the balance changes after Express verifies the capture. Repeat after cancelling checkout and after closing the app before verification. Reopen the same invoice to let Express reconcile a captured payment before presenting checkout again. Use synthetic accounts and invoices for this test.
+
+## Test an in-app video visit
+
+Build or install the Android APK with native WebRTC. Start the local API from the repository root with both pilot features enabled if you also want to test invoices.
+
+```sh
+MOBILE_VIDEO=pilot MOBILE_CHECKOUT=sandbox npm run dev:server:local
+```
+
+For local devices using the default development database, generate a confirmed video visit with fresh synthetic patient and doctor accounts. Store the generated credentials locally.
+
+```sh
+npm run seed:mobile-video -w @healos/server
+npm run dev:client
+```
+
+Use separate terminals and keep the web portal and Express running. Sign in as the synthetic doctor on the Mac at `http://localhost:3000`. In the clinic list, choose the synthetic visit, select **Start consultation**, then **Start video**. Sign in as the synthetic patient on the Redmi, open the same visit, and select **Join video visit**. Allow camera and microphone access on both devices. For the first call, connect the Mac and Redmi to the same Wi-Fi and keep Tailscale enabled for access to the API.
+
+Check two-way audio and video, mute, camera off, leaving and rejoining, and whether the phone stops the camera when you background the app. The pilot uses foreground calls, with manual rejoin after a disconnect. For tests across separate networks, configure `MOBILE_VIDEO_STUN_URL` and, if needed, a reachable relay using `MOBILE_VIDEO_TURN_URL` and `MOBILE_VIDEO_TURN_SECRET`. The API generates expiring relay credentials. Deploy and verify the relay with synthetic visits before those tests. The in-app path is disabled in production.

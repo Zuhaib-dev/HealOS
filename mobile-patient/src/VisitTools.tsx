@@ -79,8 +79,15 @@ type Props = {
   session: PatientSession;
   expire: () => void;
   refresh: () => void;
+  joinCall: () => void;
 };
-export function VisitTools({ visit, session, expire, refresh }: Props) {
+export function VisitTools({
+  visit,
+  session,
+  expire,
+  refresh,
+  joinCall,
+}: Props) {
   const [thread, setThread] = useState<VisitThread>();
   const [changes, setChanges] = useState<ChangeResponse>();
   const [date, setDate] = useState("");
@@ -159,6 +166,11 @@ export function VisitTools({ visit, session, expire, refresh }: Props) {
   const request = changes?.request;
   return (
     <View style={s.stack}>
+      {visit.nativeVideo &&
+        Platform.OS !== "web" &&
+        Constants.executionEnvironment !== ExecutionEnvironment.StoreClient && (
+          <Action label="Join video visit" onPress={joinCall} />
+        )}
       {visit.type === "TELECONSULT" && visit.status === "CONFIRMED" && (
         <PortalAction page="appointments" />
       )}

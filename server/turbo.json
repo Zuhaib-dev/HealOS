@@ -7,6 +7,10 @@
         "PORT",
         "DEV_WEB_ORIGIN",
         "MOBILE_CHECKOUT",
+        "MOBILE_VIDEO",
+        "MOBILE_VIDEO_STUN_URL",
+        "MOBILE_VIDEO_TURN_URL",
+        "MOBILE_VIDEO_TURN_SECRET",
         "HEALOS_BIND_HOST",
         "MOBILE_ACCESS",
         "MOBILE_PILOT_IDS"

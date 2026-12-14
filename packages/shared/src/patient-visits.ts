@@ -39,6 +39,8 @@ export const visitPageResponse = envelope.extend({
 });
 export const visitDetailResponse = envelope.extend({
   visit: visit.extend({
+    canRequestChange: z.boolean().optional(),
+    changeState: z.enum(["WAITING", "DECLINED"]).optional(),
     cancellation: z.enum(["RECEPTION", "PORTAL"]).optional(),
     queueNumber: z.number().int().positive().optional(),
   }),

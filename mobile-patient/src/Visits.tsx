@@ -343,10 +343,12 @@ function VisitContent({ go, tab, id, open, session, exit }: ScreenProps) {
                 <Text style={s.caption}>Clinic time · India (IST)</Text>
               </View>
             </View>
-            {home && (
+            {(home || id) && (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Refresh next visit"
+                accessibilityLabel={
+                  id ? "Refresh visit details" : "Refresh next visit"
+                }
                 accessibilityState={{ disabled: !!loading, busy: !!loading }}
                 disabled={!!loading}
                 onPress={() => void load("refresh")}
@@ -364,6 +366,7 @@ function VisitContent({ go, tab, id, open, session, exit }: ScreenProps) {
             <Detail visit={item} />
             <VisitTools
               key={[item.id, item.date, item.status].join("-")}
+              refresh={() => void load("refresh")}
               visit={item}
               session={session}
               expire={() => exit(false, "Please sign in again.")}
@@ -670,9 +673,15 @@ function Detail({ visit }: { visit: VisitDetail }) {
       ? [
           [
             "Cancellation",
-            visit.cancellation === "PORTAL"
-              ? "Contact reception about paid visit changes."
-              : "Contact clinic reception.",
+            visit.canRequestChange
+              ? visit.changeState === "WAITING"
+                ? "Waiting for reception"
+                : visit.changeState === "DECLINED"
+                  ? "Request declined"
+                  : "Request a change below"
+              : visit.cancellation === "PORTAL"
+                ? "Contact reception about paid visit changes."
+                : "Contact clinic reception.",
           ],
         ]
       : []),

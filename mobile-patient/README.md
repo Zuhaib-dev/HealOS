@@ -10,9 +10,13 @@ On Home, scroll below your next visit and tap **Check notices**. Tap a date to o
 
 Choose **Records** to browse completed consultations, prescription history, verified reports and invoices. Each page has at most ten entries. Pull down to refresh. Open an entry for details, then use Back to return to that page. Prescription dates describe when the record was created. Confirm current treatment with the clinician.
 
-The app requests a reduced-size JPEG only when you tap **View image preview**. Express checks the patient, session and report state again and returns the image inline. The app creates no temporary file. Private local PNG and JPEG inputs up to 8 MiB and 16 megapixels are eligible. Output is limited to 1200 pixels per side and 1 MiB. Use the web portal for originals. Mobile uploads, third-party file links, PDF viewing and payments are outside this release.
+The app requests a reduced-size JPEG when you tap **Preview report**. For PDF reports it loads one page at a time. Express checks the patient, session and report state again and returns the image inline. The app creates no temporary file. Private local PNG and JPEG inputs up to 8 MiB and 16 megapixels are eligible. Output is limited to 1200 pixels per side and 1 MiB. Use the web portal for originals. Private local PDFs require Poppler on the Express host. Online checkout opens the web portal.
 
 For device acceptance, use synthetic data. Check navigation and memory on a low-memory Android device, background the app during a preview request, then sign out and switch accounts. Confirm the old image disappears, no file appears in shared storage and native caches retain no patient data. Repeat on iOS before release.
+
+## Android APK and device testing
+
+See the [Android testing guide](./ANDROID.md) for the bundled APK, Fast Refresh, and web checkout and video setup.
 
 ## Run from the repository root
 
@@ -79,7 +83,7 @@ For device verification, use synthetic accounts with different schedules. Check 
 
 ## Booking and profile
 
-From **Home**, choose **Book a visit**, search by name or specialty and select a date in clinic time. The estimate comes from Express. Review the amount and visit time before submitting. If either changes, the app reloads availability for confirmation. A successful booking shows the assigned time and arrival time. Pay at the clinic and contact reception to cancel. Mobile does not collect online payments or issue refunds.
+From **Home**, choose **Book a visit**, search by name or specialty and select a date in clinic time. The estimate comes from Express. Review the amount and visit time before submitting. If either changes, the app reloads availability for confirmation. A successful booking shows the assigned time and arrival time. Choose pay-at-clinic in mobile or use **Book video or pay online** to continue in the web portal. Request eligible visit changes from **Visit details**.
 
 For a lost response use **Retry same booking** on the same screen. If the app was closed, check **Upcoming** before starting another booking. The app keeps form contents and the retry key in memory only.
 

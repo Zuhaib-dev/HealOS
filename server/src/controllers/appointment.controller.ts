@@ -254,6 +254,7 @@ export const bookAppointment = async (
 
       if (identity) {
         await ensureInvoice(apptCreated);
+        getIO().emit("appointment_created", { appointmentId: apptCreated._id });
         sendReceipt(res, apptCreated);
         return;
       }
@@ -508,7 +509,7 @@ export const getDoctorAppointments = async (
     ];
     if (Object.values(AppointmentStatus).includes(status as AppointmentStatus))
       query.status = status;
-    const today = new Date().toISOString().slice(0, 10);
+    const today = getClinicDateKey();
     if (period === "UPCOMING") query.date = { $gte: today };
     if (period === "PAST") query.date = { $lt: today };
     if (department) query.department = department;

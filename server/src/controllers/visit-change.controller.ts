@@ -9,24 +9,13 @@ import {
   Invoice,
   User,
 } from "../models";
-import { upcomingVisits } from "./patient-visits.controller.js";
+import { getIO } from "../socket.js";
+import { changeEligible } from "./patient-visits.controller.js";
 import { getClinicDateKey } from "../utils/clinic-date.js";
 import { envConfig } from "../config/env.js";
 import { logAudit } from "../utils/audit.js";
 
-const eligible = () => ({
-  ...upcomingVisits(new Date()),
-  type: "IN_PERSON",
-  source: "PATIENT_PORTAL",
-  paymentMethod: "CASH",
-  paymentStatus: "PENDING_CASH",
-  paidAmount: 0,
-  invoicePending: { $ne: true },
-  razorpayOrderId: { $exists: false },
-  razorpayPaymentId: { $exists: false },
-  queueToken: { $exists: false },
-});
-const pending = () => ({ ...eligible(), "change.state": "WAITING" });
+const pending = () => ({ ...changeEligible(), "change.state": "WAITING" });
 const hash = (id: string) =>
   createHmac("sha256", envConfig.JWT_REFRESH_SECRET)
     .update("visit-change:" + id)
@@ -64,7 +53,7 @@ export const change = handle(async (req, res) => {
     res.sendStatus(403);
     return;
   }
-  const filter = { ...eligible(), _id: id, patient: req.user!.id };
+  const filter = { ...changeEligible(), _id: id, patient: req.user!.id };
   let row: {
     date: string;
     change?: { key: string; state: string; date?: string };
@@ -260,5 +249,6 @@ export const decide = handle(async (req, res) => {
     )
       throw Error();
   });
+  getIO().emit("appointment_updated", { appointmentId: id });
   res.sendStatus(200);
 });

@@ -15,7 +15,10 @@
     "lint": "eslint . --max-warnings=0",
     "lint:fix": "eslint . --fix",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test tests/*.test.mts"
+    "test": "node --experimental-strip-types --test tests/*.test.mts",
+    "start:go": "npm run start -- --go",
+    "start:dev": "npm run start -- --dev-client",
+    "apk:android": "sh scripts/build-android.sh"
   },
   "engines": {
     "node": "^22.13.0 || ^24.3.0 || >=26.0.0"
@@ -24,6 +27,7 @@
     "@healos/shared": "file:../packages/shared",
     "expo": "~58.1.3",
     "expo-constants": "~58.0.16",
+    "expo-dev-client": "~58.0.23",
     "expo-file-system": "~58.0.18",
     "expo-haptics": "~58.0.8",
     "expo-local-authentication": "~58.0.3",

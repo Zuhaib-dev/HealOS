@@ -1,4 +1,5 @@
 import { Icon } from "./Artwork";
+import { PortalAction } from "./VisitTools";
 import { feedback } from "./feedback";
 import { color, layout, patientLayout } from "./theme";
 import {
@@ -134,6 +135,7 @@ export function BookVisit({
       <Text style={s.copy}>
         Choose a doctor for an in-person appointment. Pay at the clinic.
       </Text>
+      <PortalAction page="book" />
       {failed ? (
         <>
           <ErrorText message="We couldn’t load available doctors." />

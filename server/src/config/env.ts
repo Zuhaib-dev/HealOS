@@ -37,6 +37,18 @@ const envSchema = z
       .enum(["development", "production", "test"])
       .default("development"),
     PORT: z.coerce.number().default(5001),
+    DEV_WEB_ORIGIN: z
+      .string()
+      .url()
+      .refine((value) => {
+        try {
+          const url = new URL(value);
+          return url.protocol === "https:" && url.origin === value;
+        } catch {
+          return false;
+        }
+      }, "Use a single HTTPS web origin without a trailing slash")
+      .optional(),
     CLIENT_URL: z.string().default("http://localhost:3000"),
 
     // MongoDB

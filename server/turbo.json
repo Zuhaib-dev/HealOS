@@ -5,6 +5,7 @@
       "passThroughEnv": [
         "MONGODB_URI",
         "PORT",
+        "DEV_WEB_ORIGIN",
         "HEALOS_BIND_HOST",
         "MOBILE_ACCESS",
         "MOBILE_PILOT_IDS"

@@ -13,7 +13,9 @@
         {
           "faceIDPermission": "Use Face ID to unlock your HealOS patient session."
         }
-      ]
+      ],
+      "expo-dev-client",
+      "./scripts/launcher.cjs"
     ],
     "android": {
       "package": "com.healos.patient.dev",
@@ -28,6 +30,7 @@
     "ios": {
       "bundleIdentifier": "com.healos.patient.dev",
       "supportsTablet": false
-    }
+    },
+    "icon": "./assets/icon.png"
   }
 }

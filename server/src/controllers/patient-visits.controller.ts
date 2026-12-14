@@ -37,6 +37,18 @@ export function upcomingVisits(now: Date): FilterQuery<IAppointment> {
   };
 }
 
+export const changeEligible = () => ({
+  ...upcomingVisits(new Date()),
+  type: "IN_PERSON",
+  source: "PATIENT_PORTAL",
+  paymentMethod: "CASH",
+  paymentStatus: "PENDING_CASH",
+  paidAmount: 0,
+  invoicePending: { $ne: true },
+  razorpayOrderId: { $exists: false },
+  razorpayPaymentId: { $exists: false },
+  queueToken: { $exists: false },
+});
 // Continue from an owned appointment, including its id to order duplicate slots.
 // No patient identifier or clinic timestamp is embedded in the cursor.
 function after(
@@ -101,19 +113,30 @@ export function readVisits(mode: Mode): RequestHandler {
           return;
         }
         const row = await Appointment.findOne({ ...base, _id: id.data })
-          .select(projection + " queueNumber paymentMethod bookedAt")
+          .select(projection + " queueNumber paymentMethod bookedAt +change")
           .populate<{ doctor: { name: string } | null }>("doctor", "name -_id")
           .lean();
         if (!row) {
           await missing();
           return;
         }
+        const canRequestChange =
+          row.paymentMethod === "CASH" &&
+          Boolean(
+            await Appointment.exists({
+              ...changeEligible(),
+              _id: row._id,
+              patient: user._id,
+            }),
+          );
         await send(
           200,
           visitDetailResponse.parse({
             ...envelope,
             visit: {
               ...row,
+              canRequestChange,
+              changeState: canRequestChange ? row.change?.state : undefined,
               cancellation:
                 row.paymentMethod === "ONLINE" &&
                 Date.now() - row.bookedAt?.getTime() <= 1800000

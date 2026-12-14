@@ -36,7 +36,11 @@ app.use(
         ? ([envConfig.CLIENT_URL, "http://localhost:3000"].filter(
             Boolean,
           ) as string[])
-        : ["http://localhost:3000", "http://127.0.0.1:3000"],
+        : [
+            "http://localhost:3000",
+            "http://127.0.0.1:3000",
+            ...(envConfig.DEV_WEB_ORIGIN ? [envConfig.DEV_WEB_ORIGIN] : []),
+          ],
     credentials: true,
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allowedHeaders: [

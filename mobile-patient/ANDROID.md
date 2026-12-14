@@ -1,0 +1,50 @@
+# Android patient testing
+
+## Install on a Redmi
+
+Build from the repository root with Node, Android Studio and its Android SDK installed.
+
+```sh
+npm run apk:android -w @healos/mobile-patient
+```
+
+Open `mobile-patient/dist/apk` and transfer the APK privately to the phone, for example using Tailscale Taildrop. On the phone, open the received file and grant the installer permission if prompted. Both APKs use Android development signing.
+
+- **HealOS-Patient.apk** bundles the current app and connects directly to the HTTPS API configured in `mobile-patient/.env.local`. Keep Express, Tailscale and mobile data on. Open the app and use **Check connection**. Metro and Android debugging are optional for this APK.
+- **HealOS-Dev.apk** opens a development launcher and supports Fast Refresh with Metro. It installs alongside the bundled APK. If testing over mobile data, use the Mac’s Tailscale IPv4 address and keep both devices online.
+
+```sh
+EXPO_PACKAGER_PROXY_URL=http://MAC_TAILSCALE_IP:8081 npm run start:dev -w @healos/mobile-patient
+```
+
+Open the QR link in **HealOS Dev**. Keep Metro on the private network. To continue testing in Expo Go, use `npm run start:go -w @healos/mobile-patient`.
+
+## Test the patient journey
+
+1. Register a test patient through mobile. Complete email verification and onboarding. Confirm that visits and records begin empty.
+2. Book with a synthetic doctor and check the same appointment and fee on the web. Confirm it from the doctor dashboard. Refresh the mobile visit, then check **Records** after the clinician completes it and publishes a prescription or report.
+3. For change approvals, run Express against a local MongoDB replica set. A separate test instance can share the Mac without touching the existing standalone database. In the first terminal, create a fresh data directory and leave MongoDB running.
+
+```sh
+mkdir -p tmp/healos-patient-replica
+mongod --dbpath tmp/healos-patient-replica --bind_ip 127.0.0.1 --port 27018 --replSet healos-patient-dev
+```
+
+In a second terminal, initialize the replica once and wait until it is primary. Then run a single Express instance on port 5001 pointing to it.
+
+```sh
+mongosh --port 27018 --eval 'rs.initiate({_id:"healos-patient-dev",members:[{_id:0,host:"127.0.0.1:27018"}]})'
+MONGODB_URI='mongodb://127.0.0.1:27018/healos_patient_journey?replicaSet=healos-patient-dev' HEALOS_BIND_HOST=127.0.0.1 PORT=5001 npm run dev:server
+```
+
+Register synthetic accounts for that database. Open **Token queue** in the reception web portal to approve a cancellation or date change. Refresh the visit in mobile to check the outcome. The test database uses its own accounts and records.
+
+## Use checkout and video from the patient app
+
+The phone needs a trusted HTTPS address for the **web** portal and another for the Express API. Set `EXPO_PUBLIC_PORTAL_ORIGIN` in the mobile environment and rebuild the bundled APK or restart Metro. Configure `NEXT_PUBLIC_API_URL` for the web client to use that Express API with `/api/v1`. For local development, set Express `DEV_WEB_ORIGIN` to the single trusted HTTPS web origin so browser API requests can pass CORS.
+
+- **Book a visit** opens the web booking form for online checkout and video booking. Use Razorpay test credentials for acceptance.
+- **Records → Bills** opens web billing for a balance due.
+- **Visit details** opens the web appointments page for a confirmed video visit. Sign in there separately and select **Join call**.
+
+After a browser action, reopen or refresh the mobile screen. Run checkout and a two-person video call on physical devices before marking those journeys verified.

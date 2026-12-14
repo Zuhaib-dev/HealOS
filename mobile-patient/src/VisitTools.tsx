@@ -12,29 +12,40 @@ import { Action, Field } from "./Form";
 import { color } from "./theme";
 import { feedback } from "./feedback";
 
-export function PortalAction({ page }: { page: "billing" | "appointments" }) {
+const portalPages = {
+  book: {
+    label: "Book video or pay online",
+    instruction: "visit and amount before booking.",
+    purpose: "video booking or online checkout",
+  },
+  billing: {
+    label: "Pay in web portal",
+    instruction: "amount before paying.",
+    purpose: "online payment",
+  },
+  appointments: {
+    label: "Join video in web portal",
+    instruction: "appointment before joining.",
+    purpose: "your video visit",
+  },
+};
+export function PortalAction({ page }: { page: keyof typeof portalPages }) {
+  const { label, instruction, purpose } = portalPages[page];
   const [failed, fail] = useState(false);
   const origin = apiOrigin(process.env.EXPO_PUBLIC_PORTAL_ORIGIN, false);
   if (!origin)
     return (
-      <Text style={s.note}>
-        Open the HealOS web portal for{" "}
-        {page === "billing" ? "online payment" : "your video visit"}.
-      </Text>
+      <Text style={s.note}>Open the HealOS web portal for {purpose}.</Text>
     );
   return (
     <View style={s.group}>
       <Text style={s.note}>
         Opens {new URL(origin).hostname}. Check the signed-in patient and{" "}
-        {page === "billing"
-          ? "amount before paying."
-          : "appointment before joining."}
+        {instruction}
       </Text>
       <Action
         secondary
-        label={
-          page === "billing" ? "Pay in web portal" : "Join video in web portal"
-        }
+        label={label}
         onPress={() => {
           fail(false);
           void Linking.openURL(origin + "/patient/" + page).catch(() =>
@@ -67,8 +78,9 @@ type Props = {
   visit: VisitDetail;
   session: PatientSession;
   expire: () => void;
+  refresh: () => void;
 };
-export function VisitTools({ visit, session, expire }: Props) {
+export function VisitTools({ visit, session, expire, refresh }: Props) {
   const [thread, setThread] = useState<VisitThread>();
   const [changes, setChanges] = useState<ChangeResponse>();
   const [date, setDate] = useState("");
@@ -116,9 +128,11 @@ export function VisitTools({ visit, session, expire }: Props) {
   }
   function change(input?: ChangeInput) {
     void run(async () => {
+      if (!input) refresh();
       const next = await session.change(id, input);
       setChanges(next);
       if (input) {
+        refresh();
         setDate("");
         void feedback("success");
         setStatus(
@@ -148,71 +162,73 @@ export function VisitTools({ visit, session, expire }: Props) {
       {visit.type === "TELECONSULT" && visit.status === "CONFIRMED" && (
         <PortalAction page="appointments" />
       )}
-      {upcoming &&
-        visit.type === "IN_PERSON" &&
-        visit.cancellation === "RECEPTION" && (
-          <View style={s.group}>
-            <Action
-              secondary
-              label={changes ? "Refresh request" : "Change or cancel visit"}
-              disabled={busy}
-              onPress={() => change()}
-            />
-            {changes && (
-              <>
-                {request && (
+      {upcoming && visit.type === "IN_PERSON" && visit.canRequestChange && (
+        <View style={s.group}>
+          <Action
+            secondary
+            label={
+              changes
+                ? "Refresh visit"
+                : visit.changeState
+                  ? "Review request"
+                  : "Change or cancel visit"
+            }
+            disabled={busy}
+            onPress={() => change()}
+          />
+          {changes && (
+            <>
+              {request && (
+                <Text style={s.note}>
+                  {request.date ? "Move to " + request.date : "Cancellation"} ·{" "}
+                  {request.state === "WAITING"
+                    ? "Awaiting reception approval. Your existing booking remains valid."
+                    : "Declined. Contact reception for help."}
+                </Text>
+              )}
+              {request?.state === "WAITING" ? (
+                <Action
+                  secondary
+                  label="Withdraw request"
+                  disabled={busy}
+                  onPress={() =>
+                    change({ action: "WITHDRAW", key: request.key })
+                  }
+                />
+              ) : (
+                <>
                   <Text style={s.note}>
-                    {request.date ? "Move to " + request.date : "Cancellation"}{" "}
-                    ·{" "}
-                    {request.state === "WAITING"
-                      ? "Awaiting reception approval. Your existing booking remains valid."
-                      : "Declined. Contact reception for help."}
+                    Choose a future day at the same clinic time. Reception must
+                    approve changes. Update any device reminder after approval.
                   </Text>
-                )}
-                {request?.state === "WAITING" ? (
+                  <Field
+                    label="New date · YYYY-MM-DD"
+                    placeholder="YYYY-MM-DD"
+                    value={date}
+                    onChangeText={setDate}
+                    maxLength={10}
+                  />
+                  <Action
+                    label="Request new date"
+                    disabled={
+                      busy ||
+                      !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+                      date === visit.date
+                    }
+                    onPress={() => change({ action: "MOVE", date })}
+                  />
                   <Action
                     secondary
-                    label="Withdraw request"
+                    label="Request cancellation"
                     disabled={busy}
-                    onPress={() =>
-                      change({ action: "WITHDRAW", key: request.key })
-                    }
+                    onPress={() => change({ action: "CANCEL" })}
                   />
-                ) : (
-                  <>
-                    <Text style={s.note}>
-                      Choose a future day at the same clinic time. Reception
-                      must approve changes. Update any device reminder after
-                      approval.
-                    </Text>
-                    <Field
-                      label="New date · YYYY-MM-DD"
-                      placeholder="YYYY-MM-DD"
-                      value={date}
-                      onChangeText={setDate}
-                      maxLength={10}
-                    />
-                    <Action
-                      label="Request new date"
-                      disabled={
-                        busy ||
-                        !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
-                        date === visit.date
-                      }
-                      onPress={() => change({ action: "MOVE", date })}
-                    />
-                    <Action
-                      secondary
-                      label="Request cancellation"
-                      disabled={busy}
-                      onPress={() => change({ action: "CANCEL" })}
-                    />
-                  </>
-                )}
-              </>
-            )}
-          </View>
-        )}
+                </>
+              )}
+            </>
+          )}
+        </View>
+      )}
       {canChat && (
         <View style={s.group}>
           <Action

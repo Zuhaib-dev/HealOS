@@ -10,6 +10,17 @@ This review follows the checked-in web client, Express handlers, models and test
 
 Phases 0 through 6 have an Expo preview and automated checks. Booking, profile editing and the full visit journey still need native device acceptance testing. The [setup guide](./README.md) describes the current API, account flows and phone connection. Device checks for lock, process death, reinstall and account switching and a test of mail delivery are still required before a patient pilot. The architecture findings below record the original baseline for planning.
 
+## Remaining patient work
+
+The earlier milestones below record the work already delivered. The remaining patient work is grouped into two phases.
+
+| Phase                                     | Scope                                                                                                                                                                                                                                                                                                              |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **One · Core patient journey**            | Dedicated Android development and bundled test APKs. Verify that new accounts, booking, fees, visit changes, and records work across mobile and the existing web portals. Provide entry points for browser checkout and video visits. Finish device acceptance with test accounts and sandbox payment credentials. |
+| **Two · Native integrations and release** | Integrate and validate native checkout, reconciliation and refunds, and native video with call recovery. Complete messaging, attachments, and notifications. Finish the records viewer, session and privacy review, accessibility, performance, Android and iOS device testing, and signed release rollout.        |
+
+See the [Android testing guide](./ANDROID.md) for installation, replica-set testing, and browser setup.
+
 ## How the mobile app fits
 
 ```mermaid

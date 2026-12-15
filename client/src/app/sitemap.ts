@@ -8,6 +8,7 @@ const publicPages = [
   "/developers",
   "/testimonials",
   "/contact",
+  "/install",
 ];
 
 export default function sitemap(): MetadataRoute.Sitemap {

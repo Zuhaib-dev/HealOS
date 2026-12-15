@@ -17,6 +17,12 @@ A full-stack hospital management platform built for real clinical workflows — 
 
 ---
 
+## Install HealOS Patient
+
+[Download the signed Android APK](https://github.com/Zuhaib-dev/HealOS/releases/latest/download/HealOS-Patient-Android.apk) · [Installation instructions](https://healos-theta.vercel.app/install)
+
+Open the APK on an Android 7.0+ ARM64 phone. Sign in with the verified account you use for the HealOS patient portal.
+
 ## What is HealOS?
 
 HealOS is a production-grade hospital information system that unifies every operational layer of a modern hospital into a single, cohesive platform. Rather than stitching together isolated modules, HealOS provides one coherent system where patient admissions, diagnostics, prescriptions, billing, and clinical documentation all share a live data backbone.
@@ -42,7 +48,7 @@ HealOS is a production-grade hospital information system that unifies every oper
 ```mermaid
 flowchart LR
   Browser["Browser\nRole workspace UI"]
-  Mobile["Expo patient preview"]
+  Mobile["HealOS Patient for Android"]
   Web["Next.js 16\nApp Router + React 19"]
   API["Express API\nREST /api/v1"]
   Socket["Socket.IO\nReal-time events"]

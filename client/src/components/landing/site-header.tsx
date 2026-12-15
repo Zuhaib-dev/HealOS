@@ -56,7 +56,7 @@ export function SiteHeader() {
           <nav
             aria-label="Main site navigation"
             title="Main site navigation"
-            className="hidden items-center gap-8 lg:flex ml-10 mr-auto"
+            className="hidden items-center gap-5 lg:flex ml-8 mr-auto"
           >
             <Link
               href="/about"
@@ -87,6 +87,12 @@ export function SiteHeader() {
               className="mono-label text-muted-foreground hover:text-foreground text-xs transition-colors"
             >
               Patient
+            </Link>
+            <Link
+              href="/install"
+              className="mono-label text-muted-foreground hover:text-foreground whitespace-nowrap text-xs transition-colors"
+            >
+              Android app
             </Link>
           </nav>
 
@@ -211,6 +217,13 @@ export function SiteHeader() {
                 className="mono-label text-sm text-muted-foreground hover:text-foreground"
               >
                 Patient
+              </Link>
+              <Link
+                href="/install"
+                onClick={() => setOpen(false)}
+                className="mono-label text-sm text-muted-foreground hover:text-foreground"
+              >
+                Android app
               </Link>
 
               {!isAuthenticated ? (

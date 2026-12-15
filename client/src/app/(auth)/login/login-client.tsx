@@ -350,6 +350,12 @@ export default function LoginClient() {
                 Register here
               </Link>
             </div>
+            <Link
+              href="/install"
+              className="text-muted-foreground hover:text-foreground mx-auto flex min-h-11 w-fit items-center text-sm underline underline-offset-4"
+            >
+              Get the HealOS Android app
+            </Link>
           </motion.form>
         )}
 

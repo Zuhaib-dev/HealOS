@@ -9,6 +9,15 @@
       "expo-secure-store",
       "expo-notifications",
       [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#076653",
+          "image": "./assets/icon.png",
+          "imageWidth": 130,
+          "resizeMode": "contain"
+        }
+      ],
+      [
         "expo-audio",
         {
           "microphonePermission": "Use your microphone during a HealOS video visit.",

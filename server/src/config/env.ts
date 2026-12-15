@@ -84,7 +84,7 @@ const envSchema = z
     ADMIN_EMAIL: z.string().optional(),
 
     // Razorpay
-    MOBILE_VIDEO: z.enum(["off", "pilot"]).default("off"),
+    MOBILE_VIDEO: z.enum(["off", "pilot", "on"]).default("off"),
     MOBILE_VIDEO_STUN_URL: z
       .string()
       .max(256)

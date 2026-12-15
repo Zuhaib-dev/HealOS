@@ -18,7 +18,8 @@
     "test": "node --experimental-strip-types --test tests/*.test.mts",
     "start:go": "npm run start -- --go",
     "start:dev": "npm run start -- --dev-client",
-    "apk:android": "sh scripts/build-android.sh"
+    "apk:android": "sh scripts/build-android.sh",
+    "apk:android:public": "sh scripts/build-android-public.sh"
   },
   "engines": {
     "node": "^22.13.0 || ^24.3.0 || >=26.0.0"
@@ -36,6 +37,7 @@
     "expo-notifications": "~58.1.11",
     "expo-screen-capture": "~58.0.6",
     "expo-secure-store": "~58.0.4",
+    "expo-splash-screen": "~58.0.15",
     "lucide-react-native": "^1.91.0",
     "react": "19.3.0",
     "react-native": "0.88.2",

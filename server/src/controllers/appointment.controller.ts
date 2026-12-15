@@ -780,6 +780,21 @@ export const cancelAppointmentByPatient = async (
       return;
     }
 
+    if (
+      appointment.razorpayOrderId ||
+      appointment.razorpayPaymentId ||
+      (appointment.paidAmount || 0) > 0 ||
+      appointment.paymentStatus === ApptPaymentStatus.PAID ||
+      appointment.paymentStatus === ApptPaymentStatus.REFUNDED
+    ) {
+      res.status(StatusCodes.CONFLICT).json({
+        success: false,
+        message:
+          "Please contact reception to cancel this appointment and review its payment.",
+      });
+      return;
+    }
+
     // Check 30-min window for online payments
     if (appointment.paymentMethod === ApptPaymentMethod.ONLINE) {
       const now = new Date();
@@ -797,14 +812,28 @@ export const cancelAppointmentByPatient = async (
       }
     }
 
-    appointment.status = AppointmentStatus.CANCELLED;
-    if (appointment.paymentMethod === ApptPaymentMethod.ONLINE) {
-      appointment.paymentStatus =
-        (appointment.paidAmount || 0) > 0
-          ? ApptPaymentStatus.REFUNDED
-          : ApptPaymentStatus.PENDING_ONLINE;
+    const cancelled = await Appointment.updateOne(
+      {
+        _id: appointment._id,
+        patient: patientId,
+        status: appointment.status,
+        paymentStatus: appointment.paymentStatus,
+        nativeOnline: { $ne: true },
+        paymentMethod: ApptPaymentMethod.ONLINE,
+        razorpayOrderId: { $in: [null, ""] },
+        razorpayPaymentId: { $in: [null, ""] },
+        $or: [{ paidAmount: { $lte: 0 } }, { paidAmount: null }],
+      },
+      { $set: { status: AppointmentStatus.CANCELLED } },
+    );
+    if (!cancelled.modifiedCount) {
+      res.status(StatusCodes.CONFLICT).json({
+        success: false,
+        message:
+          "The appointment has changed. Please refresh or contact reception.",
+      });
+      return;
     }
-    await appointment.save();
     getIO()?.emit("appointment_slot_released", {
       doctorId: appointment.doctor,
       date: appointment.date,
@@ -819,7 +848,7 @@ export const cancelAppointmentByPatient = async (
 
     res.status(StatusCodes.OK).json({
       success: true,
-      message: "Appointment cancelled successfully. Refund initiated.",
+      message: "Appointment cancelled successfully.",
     });
   } catch (error) {
     console.error("Error in cancelAppointmentByPatient:", error);

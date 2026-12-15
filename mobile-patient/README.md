@@ -18,6 +18,12 @@ For device acceptance, use synthetic data. Check navigation and memory on a low-
 
 See the [Android testing guide](./ANDROID.md) for the bundled APK, Fast Refresh, and web checkout and video setup.
 
+For the public app, use the [HealOS install page](https://healos-theta.vercel.app/install) or [GitHub Releases](https://github.com/Zuhaib-dev/HealOS/releases/latest). It uses the same hosted API and accounts as the web portal. The public package is `com.healos.patient`.
+
+Run `npm run apk:android:public -w @healos/mobile-patient` on the release machine. The build uses the certificate in `~/.healos-android-signing/patient-release.p12` and reads its password from `patient-release-password.txt` in that directory. Back up the key in private storage and reuse it for future updates. Increase `versionCode` before signing the next update. Upload the signed file as `HealOS-Patient-Android.apk` and mark the release as the latest to update the website download link.
+
+On the hosted Express service, `MOBILE_ACCESS=all` allows verified patient accounts and eligible accounts completing patient onboarding to sign in. Scope checks still apply on every patient request. Native hosted video requires `MOBILE_VIDEO=on`, a `turns:` URL in `MOBILE_VIDEO_TURN_URL`, and a matching `MOBILE_VIDEO_TURN_SECRET`. Patients can continue to use the web portal for online checkout and video when those native features are unavailable.
+
 ## Run from the repository root
 
 Use Node 22.13+ on 22.x, 24.3+ on 24.x or 26+ with npm 10+. On a fresh checkout run `npm ci` once at the root. Use the root lockfile and the workspace scripts. Turbo builds the shared contracts for development.

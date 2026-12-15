@@ -206,6 +206,97 @@ it("rejects invalid handshakes, isolates patients and teleconsults and rechecks 
   }
 });
 
+it("requires a secure relay for hosted mobile video", async () => {
+  const original = {
+    NODE_ENV: envConfig.NODE_ENV,
+    MOBILE_ACCESS: envConfig.MOBILE_ACCESS,
+    MOBILE_VIDEO: envConfig.MOBILE_VIDEO,
+    MOBILE_VIDEO_TURN_URL: envConfig.MOBILE_VIDEO_TURN_URL,
+    MOBILE_VIDEO_TURN_SECRET: envConfig.MOBILE_VIDEO_TURN_SECRET,
+  };
+  const { user } = await account();
+  const { user: doctor } = await account(UserRole.DOCTOR);
+  const { token } = (await startSession(user))!;
+  const visit = await Appointment.create({
+    patient: user.id,
+    doctor: doctor.id,
+    type: "TELECONSULT",
+    status: "CONFIRMED",
+    department: "Demo",
+    date: "2099-01-01",
+    timeSlot: "11:30",
+    reason: "Example",
+  });
+  const open = () =>
+    api
+      .post(`/api/v1/appointments/${visit.id}/mobile-call`)
+      .auth(token, { type: "bearer" })
+      .send({});
+  try {
+    envConfig.NODE_ENV = "production";
+    envConfig.MOBILE_ACCESS = "all";
+    envConfig.MOBILE_VIDEO = "pilot";
+    await open().expect(403);
+    envConfig.MOBILE_VIDEO = "on";
+    envConfig.MOBILE_VIDEO_TURN_URL = "turn:relay.example.test";
+    envConfig.MOBILE_VIDEO_TURN_SECRET = "synthetic-relay-secret";
+    await open().expect(403);
+    envConfig.MOBILE_VIDEO_TURN_URL = "turns:relay.example.test";
+    envConfig.MOBILE_VIDEO_TURN_SECRET = undefined;
+    await open().expect(403);
+    envConfig.MOBILE_VIDEO_TURN_SECRET = "synthetic-relay-secret";
+    const { body } = await open()
+      .expect(200)
+      .expect("Cache-Control", /no-store/);
+    expect(body.iceServers).toContainEqual({
+      urls: "turns:relay.example.test",
+      username: expect.any(String),
+      credential: expect.any(String),
+    });
+    expect(JSON.stringify(body)).not.toContain(
+      envConfig.MOBILE_VIDEO_TURN_SECRET,
+    );
+  } finally {
+    Object.assign(envConfig, original);
+  }
+});
+
+it("keeps paid visits and visits with open payment orders out of self-cancellation", async () => {
+  const { user, web } = await account();
+  const { user: doctor } = await account(UserRole.DOCTOR);
+  const booking = {
+    patient: user.id,
+    doctor: doctor.id,
+    status: "CONFIRMED",
+    paymentMethod: "ONLINE",
+    department: "Demo",
+    date: "2099-01-01",
+    reason: "Example",
+  };
+  const [paid, ordered, unpaid] = await Appointment.create([
+    { ...booking, timeSlot: "11:00", paymentStatus: "PAID", paidAmount: 20 },
+    {
+      ...booking,
+      timeSlot: "12:00",
+      paymentStatus: "PENDING_ONLINE",
+      razorpayOrderId: "order_synthetic",
+    },
+    { ...booking, timeSlot: "13:00", paymentStatus: "PENDING_ONLINE" },
+  ]);
+  const cancel = (id: string) =>
+    api
+      .patch(`/api/v1/appointments/${id}/cancel`)
+      .auth(web, { type: "bearer" })
+      .send({});
+  await cancel(paid!.id).expect(409);
+  await cancel(ordered!.id).expect(409);
+  const { body } = await cancel(unpaid!.id).expect(200);
+  expect(body.message).toBe("Appointment cancelled successfully.");
+  expect((await Appointment.findById(paid!._id))?.paymentStatus).toBe("PAID");
+  expect((await Appointment.findById(ordered!._id))?.status).toBe("CONFIRMED");
+  expect((await Appointment.findById(unpaid!._id))?.status).toBe("CANCELLED");
+});
+
 it("allows only an active, owned mobile video visit and revokes its signaling when the session ends", async () => {
   const http = createServer();
   const gateway = initSocketIO(http);

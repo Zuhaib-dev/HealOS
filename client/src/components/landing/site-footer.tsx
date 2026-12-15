@@ -27,6 +27,7 @@ const columns = [
     links: [
       { label: "Clinicians", href: "/doctor" },
       { label: "Patients", href: "/patient" },
+      { label: "Android app", href: "/install" },
       { label: "Radiology", href: "/radiology" },
       { label: "Console", href: "/admin" },
     ],

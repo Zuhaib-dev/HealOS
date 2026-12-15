@@ -21,8 +21,16 @@ export const callableVisit = {
   status: { $in: ["CONFIRMED", "IN_PROGRESS"] },
   paymentStatus: { $ne: "PENDING_ONLINE" },
 };
-export const mobileVideoEnabled = () =>
-  envConfig.MOBILE_VIDEO === "pilot" && envConfig.NODE_ENV !== "production";
+export function mobileVideoEnabled() {
+  if (envConfig.MOBILE_VIDEO === "pilot") {
+    return envConfig.NODE_ENV !== "production";
+  }
+  return (
+    envConfig.MOBILE_VIDEO === "on" &&
+    envConfig.MOBILE_VIDEO_TURN_URL?.startsWith("turns:") === true &&
+    Boolean(envConfig.MOBILE_VIDEO_TURN_SECRET)
+  );
+}
 
 export const openMobileCall: RequestHandler = async (req, res) => {
   const user = req.user!;

@@ -43,7 +43,16 @@ function poppler(
       program,
       [...args, "-"],
       {
-        env: { PATH: process.env.PATH, LC_ALL: "C" },
+        env: {
+          PATH: process.env.PATH,
+          LC_ALL: "C",
+          // Fontconfig needs a writable cache for pages with text. Keep credentials out of child processes.
+          XDG_CACHE_HOME:
+            process.env.XDG_CACHE_HOME ??
+            (process.env.HOME
+              ? path.join(process.env.HOME, ".cache")
+              : undefined),
+        },
         encoding: "buffer",
         timeout: 4500,
         killSignal: "SIGKILL",

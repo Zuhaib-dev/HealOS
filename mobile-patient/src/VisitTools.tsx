@@ -33,6 +33,12 @@ export function PortalAction({ page }: { page: keyof typeof portalPages }) {
   const { label, instruction, purpose } = portalPages[page];
   const [failed, fail] = useState(false);
   const origin = apiOrigin(process.env.EXPO_PUBLIC_PORTAL_ORIGIN, false);
+  if (process.env.EXPO_PUBLIC_PRIVATE_TEST === "1")
+    return (
+      <Text style={s.note}>
+        Native {purpose} unavailable. Check the local test server settings.
+      </Text>
+    );
   if (!origin)
     return (
       <Text style={s.note}>Open the HealOS web portal for {purpose}.</Text>
@@ -260,9 +266,11 @@ export function VisitTools({
         Constants.executionEnvironment !== ExecutionEnvironment.StoreClient && (
           <Action label="Join video visit" onPress={joinCall} />
         )}
-      {visit.type === "TELECONSULT" && visit.status === "CONFIRMED" && (
-        <PortalAction page="appointments" />
-      )}
+      {visit.type === "TELECONSULT" &&
+        visit.status === "CONFIRMED" &&
+        !(
+          visit.nativeVideo && process.env.EXPO_PUBLIC_PRIVATE_TEST === "1"
+        ) && <PortalAction page="appointments" />}
       {upcoming && visit.type === "IN_PERSON" && visit.canRequestChange && (
         <View style={s.group}>
           <Action

@@ -5,6 +5,7 @@ export async function checkHealth(url: string, controller: AbortController) {
     const response = await fetch(url, {
       headers: { Accept: "application/json" },
       credentials: "omit",
+      redirect: "error",
       signal: controller.signal,
     });
     if (!response.ok) return false;

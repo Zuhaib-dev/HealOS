@@ -1,12 +1,32 @@
 module.exports = ({ config }) => {
-  if (process.env.HEALOS_ANDROID_RELEASE !== "1") return config;
+  const preview = process.env.EXPO_PUBLIC_PRIVATE_TEST === "1";
+  if (preview && process.env.HEALOS_ANDROID_RELEASE === "1") {
+    throw Error(
+      "Private testing and public release settings cannot be combined.",
+    );
+  }
+  if (!preview && process.env.HEALOS_ANDROID_RELEASE !== "1") return config;
+  if (preview) {
+    const api = new URL(process.env.EXPO_PUBLIC_API_ORIGIN);
+    if (
+      api.protocol !== "https:" ||
+      api.origin !== process.env.EXPO_PUBLIC_API_ORIGIN ||
+      !api.hostname.endsWith(".ts.net") ||
+      process.env.EXPO_PUBLIC_PORTAL_ORIGIN
+    ) {
+      throw Error(
+        "Use the private Tailscale HTTPS origin only for this build.",
+      );
+    }
+  }
 
   return {
     ...config,
-    version: "0.4.0",
+    name: preview ? "HealOS Test" : config.name,
+    version: preview ? "0.4.0-preview.1" : "0.4.0",
     android: {
       ...config.android,
-      package: "com.healos.patient",
+      package: preview ? "com.healos.patient.preview" : "com.healos.patient",
       versionCode: 4,
     },
     plugins: [

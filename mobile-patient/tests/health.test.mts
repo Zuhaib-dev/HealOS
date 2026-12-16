@@ -32,6 +32,7 @@ test("one manual check sends no credentials or patient data", async (t) => {
     {
       headers: { Accept: "application/json" },
       credentials: "omit",
+      redirect: "error",
       signal: controller.signal,
     },
   ]);

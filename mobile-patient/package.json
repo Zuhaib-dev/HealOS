@@ -19,7 +19,8 @@
     "start:go": "npm run start -- --go",
     "start:dev": "npm run start -- --dev-client",
     "apk:android": "sh scripts/build-android.sh",
-    "apk:android:public": "sh scripts/build-android-public.sh"
+    "apk:android:public": "sh scripts/build-android-public.sh",
+    "apk:android:preview": "sh scripts/build-android-preview.sh"
   },
   "engines": {
     "node": "^22.13.0 || ^24.3.0 || >=26.0.0"

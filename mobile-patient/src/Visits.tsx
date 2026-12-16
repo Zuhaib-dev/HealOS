@@ -154,7 +154,11 @@ export function Visits({
             <HealOSMark />
             <View>
               <Text style={s.brand}>HealOS</Text>
-              <Text style={s.brandCaption}>Patient portal</Text>
+              <Text style={s.brandCaption}>
+                {process.env.EXPO_PUBLIC_PRIVATE_TEST === "1"
+                  ? "Private test"
+                  : "Patient portal"}
+              </Text>
             </View>
           </View>
         )}

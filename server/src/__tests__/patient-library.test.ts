@@ -436,13 +436,18 @@ it("accepts a patient PDF, enforces the size cap and refuses an active PDF", asy
       .auth(a.token, { type: "bearer" })
       .field("title", "Synthetic lab")
       .attach("file", bytes, "test.pdf");
-  const pdf = Buffer.from(samplePdf());
+  const document = await PDFDocument.load(Buffer.from(samplePdf()));
+  document.getPages()[0]!.drawText("Synthetic lab", { x: 6, y: 84, size: 9 });
+  const pdf = Buffer.from(await document.save());
   const {
     body: { id },
   } = await upload(pdf).expect(201);
   const file = await get(a.token, "reports/" + id + "/file").expect(200);
   expect(file.body.data).toBe(pdf.toString("base64"));
   expect(file.body.mime).toBe("application/pdf");
+  const preview = await get(a.token, "reports/" + id + "/preview").expect(200);
+  const stats = await sharp(Buffer.from(preview.body.jpeg, "base64")).stats();
+  expect(stats.channels[0]!.min).toBeLessThan(200);
   await upload(Buffer.alloc(5 * 1024 * 1024 + 1)).expect(413);
   const active = await PDFDocument.load(pdf);
   active.addJavaScript("test", "void 0");

@@ -233,7 +233,8 @@ export class PatientSession {
         redirect: "error",
         headers: {
           Accept: "application/json",
-          "X-HealOS-Checkout": "2",
+          "X-HealOS-Checkout":
+            process.env.EXPO_PUBLIC_PRIVATE_TEST === "1" ? "sandbox" : "2",
           "X-HealOS-Records": "2",
           ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
           ...(body && !multipart ? { "Content-Type": "application/json" } : {}),
@@ -597,6 +598,8 @@ export class PatientSession {
     const info = checkoutAvailability.parse(
       await this.read("/payment/mobile-invoice", signal),
     );
+    if (process.env.EXPO_PUBLIC_PRIVATE_TEST === "1" && info.mode === "live")
+      return null;
     return info.available ? (info.mode ?? ("sandbox" as const)) : null;
   }
   async invoiceCheckoutAvailable(signal?: AbortSignal) {

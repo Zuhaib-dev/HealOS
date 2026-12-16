@@ -460,7 +460,11 @@ function PatientApp() {
             </View>
             <View style={styles.brandLabels}>
               <Text style={styles.brand}>HealOS</Text>
-              <Text style={styles.label}>Patient portal</Text>
+              <Text style={styles.label}>
+                {process.env.EXPO_PUBLIC_PRIVATE_TEST === "1"
+                  ? "Private test · Synthetic data only"
+                  : "Patient portal"}
+              </Text>
             </View>
           </View>
           {

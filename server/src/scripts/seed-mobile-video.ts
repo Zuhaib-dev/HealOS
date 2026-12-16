@@ -1,10 +1,13 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { randomBytes } from "node:crypto";
 import bcrypt from "bcryptjs";
 import mongoose from "mongoose";
 import {
   Appointment,
   DiagnosticReport,
+  DiagnosticOrder,
+  Consultation,
+  Vitals,
   DoctorAvailability,
   Invoice,
   PatientProfile,
@@ -14,35 +17,34 @@ import {
 } from "../models/index.js";
 import { addClinicDays, getClinicDateKey } from "../utils/clinic-date.js";
 
-// A minimal two-page PDF with no patient content.
-function reportFixture() {
-  let body = "%PDF-1.4\n";
-  const offsets: number[] = [];
-  for (const definition of [
-    "<< /Type /Catalog /Pages 2 0 R >>",
-    "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
-    ...["120 180", "180 120"].map(
-      (size) =>
-        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " +
-        size +
-        "] /Resources << >> >>",
-    ),
-  ]) {
-    offsets.push(body.length);
-    body += offsets.length + " 0 obj\n" + definition + "\nendobj\n";
+// Visible page labels make it possible to spot blank or stale PDF previews.
+async function reportFixture() {
+  const pdf = await PDFDocument.create();
+  const font = await pdf.embedFont(StandardFonts.Helvetica);
+  for (const label of ["1 / 2   Summary", "2 / 2   Lab details"]) {
+    const page = pdf.addPage([360, 480]);
+    page.drawText("HealOS    /    Private test", {
+      x: 26,
+      y: 426,
+      size: 18,
+      font,
+      color: rgb(0, 0.35, 0.27),
+    });
+    page.drawText(label, { x: 26, y: 364, size: 20, font });
+    page.drawText("Synthetic document. No clinical use.", {
+      x: 26,
+      y: 318,
+      size: 13,
+      font,
+    });
+    page.drawText(
+      label.startsWith("1")
+        ? "Sample A is inside the example range."
+        : "Sample A   5.6 units   Reference 4 to 6",
+      { x: 26, y: 264, size: 13, font },
+    );
   }
-  const xref = body.length;
-  body +=
-    "xref\n0 5\n0000000000 65535 f \n" +
-    offsets
-      .map((offset) => String(offset).padStart(10, "0") + " 00000 n \n")
-      .join("");
-  return (
-    body +
-    "trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n" +
-    xref +
-    "\n%%EOF\n"
-  );
+  return Buffer.from(await pdf.save());
 }
 
 async function seed() {
@@ -56,6 +58,7 @@ async function seed() {
   try {
     const suffix = randomBytes(5).toString("hex");
     const patientEmail = "video-patient-" + suffix + "@healos.example.test";
+    const emptyEmail = "empty-" + suffix + "@healos.example.test";
     const doctorEmail = "video-doctor-" + suffix + "@healos.example.test";
     const password = randomBytes(18).toString("base64url") + "aA1!";
     const hash = await bcrypt.hash(password, 10);
@@ -66,8 +69,20 @@ async function seed() {
       role: UserRole.PATIENT,
       isEmailVerified: true,
     });
+    const empty = await User.create({
+      name: "Empty Test",
+      email: emptyEmail,
+      password: hash,
+      role: UserRole.PATIENT,
+      isEmailVerified: true,
+    });
+    await PatientProfile.create({
+      user: empty.id,
+      isComplete: true,
+      dob: "1991-01-01",
+    });
     const doctor = await User.create({
-      name: "Synthetic Video Doctor",
+      name: "Test Doctor " + suffix.slice(0, 4),
       email: doctorEmail,
       password: hash,
       role: UserRole.DOCTOR,
@@ -78,6 +93,11 @@ async function seed() {
       isComplete: true,
       dob: "1994-02-02",
       gender: "OTHER",
+      height: 170,
+      heightUnit: "cm",
+      weight: 65,
+      bloodGroup: "A+",
+      bio: "Synthetic profile for device testing.",
     });
     await ProfessionalProfile.create({
       user: doctor.id,
@@ -107,19 +127,69 @@ async function seed() {
       totalAmount: 100,
       items: [{ description: "Synthetic test invoice", amount: 100 }],
     });
-    const filename = "synthetic-patient-" + suffix + ".pdf";
-    await mkdir("uploads/reports", { recursive: true });
-    await writeFile("uploads/reports/" + filename, reportFixture(), {
-      flag: "wx",
-      mode: 0o600,
-    });
+    const document = await reportFixture();
+    const reportId = new mongoose.Types.ObjectId();
     await DiagnosticReport.create({
+      _id: reportId,
       patient: patient.id,
       title: "Synthetic two-page report",
       state: "verified",
-      localFileName: filename,
-      findings: "Synthetic report for testing viewing and sharing.",
+      contentType: "application/pdf",
+      privateContent: document,
+      pages: 2,
+      fileName: "example.pdf",
+      fileUrl: "/api/v1/reports/" + reportId + "/file",
+      findings: "Sample A is inside the example range. Synthetic data only.",
+      structuredResults: [
+        {
+          analyteCode: "A",
+          analyteName: "Sample A",
+          value: "5.6",
+          unit: "units",
+          referenceLow: 4,
+          referenceHigh: 6,
+          flag: "NORMAL",
+          source: "MANUAL",
+          resultAt: new Date(),
+        },
+      ],
     });
+    const owner = { patient: patient.id, doctor: doctor.id };
+    await DiagnosticOrder.create({
+      ...owner,
+      testName: "Sample B",
+      testType: "PATHOLOGY",
+      status: "PENDING",
+    });
+    await Consultation.create({
+      ...owner,
+      status: "COMPLETED",
+      chiefComplaint: "Sample visit",
+      diagnosis: "Test entry only",
+      advice: "No clinical use",
+      followUpDate: new Date(addClinicDays(date, 7) + "T06:00:00Z"),
+      medicines: [
+        {
+          name: "Example only",
+          dosage: "Test entry",
+          frequency: "Test schedule",
+          duration: "7 days",
+          instructions: "No real medicine",
+        },
+      ],
+    });
+    for (const days of [2, 1, 0])
+      await Vitals.create({
+        patient: patient.id,
+        recordedBy: doctor.id,
+        bloodPressure: "120/80",
+        heartRate: 72 + days,
+        temperature: 36.6,
+        spo2: 98,
+        weight: 65,
+        height: 170,
+        createdAt: new Date(Date.now() - days * 86400000),
+      });
     await Appointment.create({
       patient: patient.id,
       doctor: doctor.id,
@@ -138,8 +208,10 @@ async function seed() {
       [
         "Local synthetic video visit on " + date + " at 10:00 IST",
         "Patient email " + patientEmail,
+        "Doctor name " + doctor.name,
         "Doctor email " + doctorEmail,
-        "Password for these two local test accounts " + password,
+        "Empty patient email " + emptyEmail,
+        "Password for these local synthetic accounts " + password,
       ].join("\n"),
     );
   } finally {

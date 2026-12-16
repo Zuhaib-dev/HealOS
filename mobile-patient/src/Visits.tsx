@@ -68,7 +68,8 @@ export function Visits({
   session,
   exit,
   covered,
-}: Props & { covered: boolean }) {
+  activity,
+}: Props & { covered: boolean; activity: () => void }) {
   const { width, fontScale } = useWindowDimensions();
   const { compactTabs } = patientLayout(width, fontScale);
   const bookingBack = useRef<(() => boolean) | null>(null);
@@ -116,6 +117,7 @@ export function Visits({
   if (call)
     return (
       <NativeCall
+        activity={activity}
         id={call}
         session={session}
         close={endCall}

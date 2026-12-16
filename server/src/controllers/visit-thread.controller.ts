@@ -322,11 +322,13 @@ export const notifications: RequestHandler = async (req, res) => {
       if (token)
         await MobileSession.updateMany(
           { pushToken: token, _id: { $ne: req.mobileSessionId } },
-          { $unset: { pushToken: 1 } },
+          { $unset: { pushToken: 1, pushRegistration: 1 } },
         );
       await MobileSession.updateOne(
         filter,
-        token ? { $set: { pushToken: token } } : { $unset: { pushToken: 1 } },
+        token
+          ? { $set: { pushToken: token, pushRegistration: randomUUID() } }
+          : { $unset: { pushToken: 1, pushRegistration: 1 } },
       );
     }
     const session = await MobileSession.findOne(filter).select("+pushToken");

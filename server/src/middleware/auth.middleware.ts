@@ -178,6 +178,7 @@ export const verifyToken = async (
         !visitRead &&
         !noticeRead &&
         !libraryRead &&
+        route !== "POST " + API_PREFIX + "/auth/mobile/google/link" &&
         route !== "GET " + API_PREFIX + "/auth/me" &&
         route !== "PUT " + API_PREFIX + "/onboarding/patient-profile"
       ) {

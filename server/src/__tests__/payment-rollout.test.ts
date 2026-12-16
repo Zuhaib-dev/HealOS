@@ -208,3 +208,49 @@ it("requires a live deployment, a live key and an app supporting live checkout",
     Object.assign(envConfig, original);
   }
 });
+
+it("checks invoices without creating new orders and blocks retry during authorization", async () => {
+  const { read } = await fixture();
+  const invoice = (await read())!;
+  const user = (await User.findById(invoice.patient))!;
+  await PatientProfile.create({ user: user.id, isComplete: true });
+  const session = (await startSession(user))!;
+  const post = (checkOnly = false) =>
+    request(app)
+      .post("/api/v1/payment/mobile-invoice/order")
+      .auth(session.token, { type: "bearer" })
+      .send({
+        invoiceId: String(invoice._id),
+        ...(checkOnly ? { checkOnly: true } : {}),
+      });
+  const gate = envConfig.MOBILE_CHECKOUT;
+  const key = envConfig.RAZORPAY_KEY_ID;
+  try {
+    envConfig.MOBILE_CHECKOUT = "sandbox";
+    envConfig.RAZORPAY_KEY_ID = "rzp_test_synthetic";
+    mockOrders.fetch.mockResolvedValue({
+      ...order,
+      status: "attempted",
+      amount_paid: 0,
+    });
+    mockOrders.fetchPayments.mockResolvedValue({
+      items: [{ ...payment, status: "authorized", captured: false }],
+    });
+    await post(true).expect(409);
+    await post().expect(409);
+    mockOrders.fetchPayments.mockResolvedValue({ items: [] });
+    expect((await post(true).expect(200)).body).toEqual({
+      success: true,
+      paymentPending: true,
+    });
+    mockOrders.fetch.mockResolvedValue(order);
+    mockOrders.fetchPayments.mockResolvedValue({ items: [payment] });
+    expect((await post(true).expect(200)).body.paymentApplied).toBe(true);
+    expect((await post(true).expect(200)).body.paymentApplied).toBe(true);
+    expect(mockOrders.create).toHaveBeenCalledTimes(1);
+    expect((await read())?.paymentHistory).toHaveLength(1);
+  } finally {
+    envConfig.MOBILE_CHECKOUT = gate;
+    envConfig.RAZORPAY_KEY_ID = key;
+  }
+});

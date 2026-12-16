@@ -8,7 +8,7 @@ const config = loadConfig("../app.json").expo;
 test("private Android builds stay separate and reject a public backend or mixed flags", () => {
   const old = process.env;
   try {
-    process.env = { ...old };
+    process.env = { NODE_ENV: "test" };
     delete process.env.EXPO_PUBLIC_PRIVATE_TEST;
     delete process.env.EXPO_PUBLIC_PORTAL_ORIGIN;
     delete process.env.HEALOS_ANDROID_RELEASE;
@@ -41,4 +41,45 @@ test("private Android builds stay separate and reject a public backend or mixed 
   } finally {
     process.env = old;
   }
+});
+
+test("validates Android notification settings against the signed variant and rejects private keys", async (t) => {
+  const { mkdtempSync, writeFileSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const directory = mkdtempSync(tmpdir() + "/healos-provider-");
+  const file = directory + "/google-services.json";
+  const old = process.env;
+  t.after(() => {
+    process.env = old;
+    rmSync(directory, { recursive: true });
+  });
+  process.env = {
+    NODE_ENV: "test",
+    HEALOS_ANDROID_RELEASE: "1",
+    EXPO_PUBLIC_EXPO_PROJECT_ID: "12345678-1234-1234-1234-123456789012",
+  };
+  assert.throws(() => configure({ config }));
+  process.env.HEALOS_GOOGLE_SERVICES_FILE = file;
+  writeFileSync(file, JSON.stringify({ private_key: "synthetic" }));
+  assert.throws(() => configure({ config }));
+  const client = [
+    {
+      client_info: {
+        android_client_info: { package_name: "com.healos.patient.preview" },
+      },
+    },
+  ];
+  writeFileSync(file, JSON.stringify({ client }));
+  assert.throws(() => configure({ config }));
+  delete process.env.HEALOS_ANDROID_RELEASE;
+  process.env.EXPO_PUBLIC_PRIVATE_TEST = "1";
+  process.env.EXPO_PUBLIC_API_ORIGIN = "https://mac.example.ts.net";
+  const build = configure({ config });
+  assert.equal(build.android.googleServicesFile, file);
+  assert.equal(
+    build.extra.eas.projectId,
+    process.env.EXPO_PUBLIC_EXPO_PROJECT_ID,
+  );
+  process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID = "invalid";
+  assert.throws(() => configure({ config }));
 });

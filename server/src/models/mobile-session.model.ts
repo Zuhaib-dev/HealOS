@@ -11,6 +11,7 @@ const sessionSchema = new Schema(
     },
     role: { type: String, enum: ["USER", "PATIENT"], required: true },
     tokenVersion: { type: Number, required: true },
+    pushRegistration: { type: String, select: false },
     pushToken: { type: String, select: false },
     refreshHash: { type: String, required: true, select: false },
     expiresAt: { type: Date, required: true, expires: 0 },
@@ -26,3 +27,14 @@ const limitSchema = new Schema({
   expiresAt: { type: Date, required: true, expires: 0 },
 });
 export const AuthWindow = model("AuthWindow", limitSchema);
+
+// Receipt IDs contain no clinical details. A delayed failure must not disable
+// alerts for a later registration on the same session.
+const receiptSchema = new Schema({
+  _id: { type: String, required: true },
+  session: { type: Schema.Types.ObjectId, required: true },
+  registration: { type: String, required: true },
+  due: { type: Date, required: true, index: true },
+  expiresAt: { type: Date, required: true, expires: 0 },
+});
+export const PushReceipt = model("PushReceipt", receiptSchema);

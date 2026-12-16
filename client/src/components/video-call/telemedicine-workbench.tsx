@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { apiClient } from "@/lib/api-client";
 import { getSocket } from "@/lib/socket";
 import {
   Mic,
@@ -140,7 +141,9 @@ export function TelemedicineWorkbench({
       if (!pc || pc.signalingState !== "stable" || makingOffer) return;
       try {
         makingOffer = true;
-        const offer = await pc.createOffer();
+        const offer = await pc.createOffer({
+          iceRestart: Boolean(pc.remoteDescription),
+        });
         await pc.setLocalDescription(offer);
         socket.emit("webrtc:offer", {
           appointmentId,
@@ -159,6 +162,13 @@ export function TelemedicineWorkbench({
       peerPresent = true;
       if (!isDoctor) return;
       setError("");
+      if (pc?.signalingState === "have-local-offer" && pc.localDescription) {
+        socket.emit("webrtc:offer", {
+          appointmentId,
+          offer: pc.localDescription,
+        });
+        return;
+      }
       void createOffer();
     };
 
@@ -294,46 +304,63 @@ export function TelemedicineWorkbench({
           { urls: "stun:stun1.l.google.com:19302" },
         ];
 
-        const meteredDomain = process.env.NEXT_PUBLIC_METERED_DOMAIN?.trim()
-          .replace(/^https?:\/\//, "")
-          .replace(/\/+$/, "");
-        const meteredApiKey =
-          process.env.NEXT_PUBLIC_METERED_TURN_API_KEY?.trim();
-        if (meteredDomain && meteredApiKey) {
-          try {
-            const response = await fetch(
-              `https://${meteredDomain}/api/v1/turn/credentials?apiKey=${encodeURIComponent(meteredApiKey)}`,
-              { cache: "no-store", signal: AbortSignal.timeout(8000) },
-            );
-            if (!response.ok) {
-              throw new Error(`Metered returned HTTP ${response.status}`);
+        // Support older servers and existing browser-only relay settings.
+        const relay = await apiClient
+          .post<{ iceServers: RTCIceServer[] }>(
+            "/appointments/" +
+              encodeURIComponent(appointmentId) +
+              "/call-relay",
+            {},
+            { timeout: 4000 },
+          )
+          .catch(() => null);
+        if (disposed) return;
+        const issued = relay?.data.iceServers ?? [];
+        iceServers.push(...issued);
+        if (!issued.some((server) => String(server.urls).startsWith("turn"))) {
+          const meteredDomain = process.env.NEXT_PUBLIC_METERED_DOMAIN?.trim()
+            .replace(/^https?:\/\//, "")
+            .replace(/\/+$/, "");
+          const meteredApiKey =
+            process.env.NEXT_PUBLIC_METERED_TURN_API_KEY?.trim();
+          if (meteredDomain && meteredApiKey) {
+            try {
+              const response = await fetch(
+                `https://${meteredDomain}/api/v1/turn/credentials?apiKey=${encodeURIComponent(meteredApiKey)}`,
+                { cache: "no-store", signal: AbortSignal.timeout(8000) },
+              );
+              if (!response.ok) {
+                throw new Error(`Metered returned HTTP ${response.status}`);
+              }
+              const meteredIceServers =
+                (await response.json()) as RTCIceServer[];
+              if (
+                !Array.isArray(meteredIceServers) ||
+                !meteredIceServers.length
+              ) {
+                throw new Error("Metered returned no ICE servers");
+              }
+              iceServers.push(...meteredIceServers);
+            } catch (cause) {
+              console.warn("Could not load Metered TURN servers", cause);
+              setError(
+                "TURN relay settings could not be loaded. This network may not connect reliably.",
+              );
             }
-            const meteredIceServers = (await response.json()) as RTCIceServer[];
-            if (
-              !Array.isArray(meteredIceServers) ||
-              !meteredIceServers.length
-            ) {
-              throw new Error("Metered returned no ICE servers");
-            }
-            iceServers.push(...meteredIceServers);
-          } catch (cause) {
-            console.warn("Could not load Metered TURN servers", cause);
-            setError(
-              "TURN relay settings could not be loaded. This network may not connect reliably.",
-            );
+          }
+
+          const turnUrls = process.env.NEXT_PUBLIC_TURN_URL?.split(",")
+            .map((url) => url.trim())
+            .filter(Boolean);
+          if (turnUrls?.length) {
+            iceServers.push({
+              urls: turnUrls,
+              username: process.env.NEXT_PUBLIC_TURN_USERNAME,
+              credential: process.env.NEXT_PUBLIC_TURN_CREDENTIAL,
+            });
           }
         }
-
-        const turnUrls = process.env.NEXT_PUBLIC_TURN_URL?.split(",")
-          .map((url) => url.trim())
-          .filter(Boolean);
-        if (turnUrls?.length) {
-          iceServers.push({
-            urls: turnUrls,
-            username: process.env.NEXT_PUBLIC_TURN_USERNAME,
-            credential: process.env.NEXT_PUBLIC_TURN_CREDENTIAL,
-          });
-        }
+        if (disposed) return;
         pc = new RTCPeerConnection({ iceServers });
         peerConnectionRef.current = pc;
         stream.getTracks().forEach((track) => pc?.addTrack(track, stream));

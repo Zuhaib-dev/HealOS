@@ -29,6 +29,7 @@ export function InvoiceCheckout({
     canUseNativeCheckout ? undefined : null,
   );
   const [busy, setBusy] = useState(false);
+  const [checked, setChecked] = useState(false);
   const [uncertain, setUncertain] = useState(false);
   useEffect(() => {
     if (!canUseNativeCheckout) {
@@ -56,18 +57,19 @@ export function InvoiceCheckout({
       <PortalAction page="billing" />
     );
   const test = mode === "sandbox";
-  async function pay() {
+  async function pay(checkOnly = false) {
     if (checkoutInProgress.has(session)) return;
     checkoutInProgress.add(session);
     setBusy(true);
-    setUncertain(false);
+    setChecked(false);
     try {
       const pay = advance
         ? session.payAdvance.bind(session)
         : session.payInvoice.bind(session);
-      if (uncertain) {
+      if (checkOnly) {
         const applied = await pay(id, due);
         if (!applied) {
+          setChecked(true);
           setUncertain(false);
           return;
         }
@@ -108,12 +110,26 @@ export function InvoiceCheckout({
               (advance ? " advance" : " with Razorpay")
         }
         busy={busy}
-        onPress={() => void pay()}
+        onPress={() => void pay(uncertain)}
       />
+      {!uncertain && (
+        <Action
+          secondary
+          disabled={busy}
+          label="Already paid? Check status"
+          onPress={() => void pay(true)}
+        />
+      )}
+      {checked && (
+        <Text style={styles.copy} accessibilityLiveRegion="polite">
+          No completed payment found. If money was debited, contact billing
+          before paying again.
+        </Text>
+      )}
       {uncertain && (
         <Text style={styles.copy} accessibilityLiveRegion="polite">
-          Payment could not be confirmed. Check the latest bill before trying
-          checkout again.
+          Payment is unconfirmed. Check its status before trying again. If money
+          was debited, contact billing.
         </Text>
       )}
     </View>

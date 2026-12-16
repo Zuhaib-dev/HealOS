@@ -1,3 +1,4 @@
+import { canUseGoogle, chooseGoogleAccount } from "./google";
 import { useFonts } from "expo-font";
 import { DMSans_400Regular } from "@expo-google-fonts/dm-sans/400Regular";
 import { DMSans_600SemiBold } from "@expo-google-fonts/dm-sans/600SemiBold";
@@ -140,6 +141,9 @@ function PatientApp() {
   const [phone, setPhone] = useState("");
   const [remember, setRemember] = useState(false);
   const lastAction = useRef(0);
+  const activity = useCallback(() => {
+    lastAction.current = Date.now();
+  }, []);
   const operation = useRef(0);
   const working = useRef(false);
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
@@ -262,7 +266,7 @@ function PatientApp() {
     go(user.role === "PATIENT" && user.profileComplete ? "ready" : "onboard");
   }
 
-  async function submit(resend = false) {
+  async function submit(resend = false, google = false) {
     if (working.current) return;
     if (screen === "ready") return;
     if (!origin) {
@@ -310,6 +314,17 @@ function PatientApp() {
           return;
         }
         const user = await session.onboard(details.data);
+        if (id === operation.current) enter(user);
+        return;
+      }
+      if (google && screen === "login") {
+        if (remember && !(await verifyDevice())) {
+          setError("Approve device unlock or turn off remembered sign-in.");
+          return;
+        }
+        const idToken = await chooseGoogleAccount();
+        if (!idToken || id !== operation.current) return;
+        const user = await session.signIn("google", { idToken }, remember);
         if (id === operation.current) enter(user);
         return;
       }
@@ -399,7 +414,13 @@ function PatientApp() {
         exit(false, messageFor(err, screen));
         return;
       }
-      setError(messageFor(err, screen));
+      if (google && err instanceof AuthError && err.status === 409)
+        setError(
+          "Sign in or register with email first. Then link Google under My profile.",
+        );
+      else if (google && (!(err instanceof AuthError) || err.status === 401))
+        setError("Couldn’t verify Google sign-in. Try again or use email.");
+      else setError(messageFor(err, screen));
     } finally {
       if (id === operation.current) {
         working.current = false;
@@ -421,14 +442,14 @@ function PatientApp() {
     );
   if (screen === "ready") {
     return (
-      <SafeAreaView
-        style={styles.screen}
-        onTouchStart={() => {
-          lastAction.current = Date.now();
-        }}
-      >
+      <SafeAreaView style={styles.screen} onTouchStart={activity}>
         <StatusBar barStyle="dark-content" />
-        <Visits session={session} exit={exit} covered={covered} />
+        <Visits
+          activity={activity}
+          session={session}
+          exit={exit}
+          covered={covered}
+        />
       </SafeAreaView>
     );
   }
@@ -437,12 +458,7 @@ function PatientApp() {
     screen === "login" || screen === "register" || screen === "reset";
   const hasCode = screen === "verify" || screen === "reset";
   return (
-    <SafeAreaView
-      style={styles.screen}
-      onTouchStart={() => {
-        lastAction.current = Date.now();
-      }}
-    >
+    <SafeAreaView style={styles.screen} onTouchStart={activity}>
       <StatusBar barStyle="dark-content" />
       <KeyboardAvoidingView
         style={styles.flex}
@@ -615,6 +631,14 @@ function PatientApp() {
                 busy={busy}
                 onPress={() => void submit()}
               />
+              {screen === "login" && canUseGoogle && (
+                <Action
+                  secondary
+                  disabled={busy}
+                  label="Continue with Google"
+                  onPress={() => void submit(false, true)}
+                />
+              )}
               {hasCode && (
                 <Action
                   secondary

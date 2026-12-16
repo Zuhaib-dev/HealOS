@@ -373,12 +373,19 @@ test("invoice checkout checks the amount and callback before submitting verifica
     razorpay_payment_id: "pay_Test",
     razorpay_signature: "a".repeat(64),
   };
+  let checked = false;
   let verified = 0;
   const { session, saved } = await setup(t, async (path, init) => {
     if (path === "/payment/mobile-invoice")
       return respond({ success: true, available: true });
     if (path.endsWith("/order")) {
-      assert.deepEqual(JSON.parse(String(init.body)), { invoiceId: visit.id });
+      const body = JSON.parse(String(init.body));
+      if (body.checkOnly) {
+        assert.deepEqual(body, { invoiceId: visit.id, checkOnly: true });
+        checked = true;
+        return respond({ success: true, paymentPending: true });
+      }
+      assert.deepEqual(body, { invoiceId: visit.id });
       return respond({
         success: true,
         keyId: "rzp_test_Test",
@@ -409,7 +416,8 @@ test("invoice checkout checks the amount and callback before submitting verifica
       razorpay_order_id: "order_Other",
     })),
   );
-  await session.payInvoice(visit.id, 4200);
+  assert.equal(await session.payInvoice(visit.id, 4200), false);
+  assert.equal(checked, true);
   assert.equal(verified, 0);
   await session.payInvoice(visit.id, 4200, async (order) => {
     assert.equal(order.amount, 4200);

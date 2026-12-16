@@ -1,3 +1,4 @@
+import { mobileGoogle } from "../controllers/mobile-google.controller.js";
 import { mobileMode } from "../services/mobile-session.service.js";
 import mongoose from "mongoose";
 import rateLimit from "express-rate-limit";
@@ -57,6 +58,13 @@ const sessionLimit = rateLimit({
   legacyHeaders: false,
   message: { success: false, message: "Please try again later." },
 });
+router.post("/mobile/google", authRateLimiter, mobileGoogle());
+router.post(
+  "/mobile/google/link",
+  authRateLimiter,
+  verifyToken,
+  mobileGoogle(true),
+);
 router.post("/mobile/refresh", sessionLimit, refresh);
 router.post("/mobile/logout", logout);
 

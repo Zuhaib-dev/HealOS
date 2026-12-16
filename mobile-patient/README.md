@@ -2,6 +2,8 @@
 
 This Android-first Expo app shares patient accounts and records with the web portal through Express and MongoDB. See the [Android testing guide](./ANDROID.md) for checkout, video and verification with synthetic accounts. Test the server and app together before rollout.
 
+See [Phase C private setup](./PHASE-C.md) for Google sign-in, Firebase notifications, checkout recovery and video relay testing.
+
 ## Health and privacy
 
 Open **Vitals** for recent readings, pending tests and recommended follow-ups. When the app is active, authenticated Socket.IO events signal changes without carrying clinical data. The app fetches updates through the same scoped API. Pull to refresh if the connection drops.

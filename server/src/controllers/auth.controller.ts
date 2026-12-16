@@ -150,6 +150,12 @@ export const syncGoogleUser = async (
         role: UserRole.USER,
       });
     } else {
+      if (user.googleId && user.googleId !== googleId) {
+        res
+          .status(409)
+          .json({ success: false, message: "Google identity mismatch." });
+        return;
+      }
       let updated = false;
       if (!user.googleId) {
         user.googleId = googleId;

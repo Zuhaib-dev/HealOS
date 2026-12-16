@@ -63,6 +63,11 @@ const envSchema = z
       .string()
       .regex(/^[a-f0-9]{64}$/i)
       .optional(),
+    MOBILE_GOOGLE_WEB_CLIENT_ID: z
+      .string()
+      .regex(/^[a-zA-Z0-9_-]+\.apps\.googleusercontent\.com$/)
+      .optional(),
+    EXPO_ACCESS_TOKEN: z.string().trim().min(1).optional(),
     MOBILE_PUSH: z.enum(["on", "off"]).default("off"),
     MOBILE_ACCESS: z.enum(["off", "pilot", "all"]).optional(),
     MOBILE_PILOT_IDS: z

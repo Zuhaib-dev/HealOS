@@ -123,15 +123,11 @@ async function getOrCreateOrder(
       );
     }
     if (
-      existing.currency === "INR" &&
-      Number(existing.amount) === amountPaise
-    ) {
-      return existing;
-    }
-
-    // A previously created order may have an outdated amount after an advance
-    // or another payment changed the balance. Rotate it only when Razorpay
-    // confirms there is no captured or currently authorizing payment attached.
+      existing.id !== existingOrderId ||
+      !["created", "attempted"].includes(existing.status)
+    )
+      throw new AppError("Cannot confirm the previous order", 409);
+    // Even a matching order may still have a payment awaiting capture.
     const { items: payments } = await client.orders.fetchPayments(existing.id);
     const paymentInProgress = payments.some((payment) =>
       ["created", "authorized", "captured"].includes(payment.status),
@@ -142,6 +138,8 @@ async function getOrCreateOrder(
         409,
       );
     }
+    if (existing.currency === "INR" && Number(existing.amount) === amountPaise)
+      return existing;
   }
 
   return client.orders.create({
@@ -309,6 +307,7 @@ async function reconcilePaidInvoiceOrder(
   }
 
   emitPaymentUpdates(invoice._id, appointment || undefined);
+  notifyPatient(String(invoice.patient));
   return amount;
 }
 
@@ -480,6 +479,24 @@ export const createRazorpayOrder = async (req: Request, res: Response) => {
             ),
           );
         }
+      }
+      // Status checks can reconcile an existing capture but must never issue
+      // a new payment order, including when the remaining balance changed.
+      if (req.mobileSessionId && req.body.checkOnly === true) {
+        if (paymentApplied || !amountPaise)
+          return res.json({ success: true, paymentApplied: true });
+        if (invoice.razorpayOrderId && !previousOrderWasApplied) {
+          const { items } = await client.orders.fetchPayments(
+            invoice.razorpayOrderId,
+          );
+          if (
+            items.some((payment) =>
+              ["created", "authorized", "captured"].includes(payment.status),
+            )
+          )
+            throw new AppError("Payment still processing", 409);
+        }
+        return res.json({ success: true, paymentPending: true });
       }
       if (!amountPaise) {
         if (paymentApplied) {
@@ -787,6 +804,7 @@ export const verifyPayment = async (req: Request, res: Response) => {
       emitPaymentUpdates(invoice._id, appointment || undefined);
     }
 
+    notifyPatient(String(patientId));
     res.status(200).json({
       success: true,
       message: "Payment verified successfully",
@@ -962,12 +980,8 @@ export function mobileAdvance(verify: boolean): RequestHandler {
           res.sendStatus(409);
           return;
         }
-        if (checkOnly) {
-          res.json({ success: true, paymentPending: true });
-          return;
-        }
         if (
-          !(await bookable()) ||
+          (!checkOnly && !(await bookable())) ||
           !["created", "attempted"].includes(order.status)
         ) {
           res.sendStatus(409);
@@ -976,10 +990,14 @@ export function mobileAdvance(verify: boolean): RequestHandler {
         const { items } = await gateway.orders.fetchPayments(orderId);
         if (
           items.some((payment) =>
-            ["authorized", "captured"].includes(payment.status),
+            ["created", "authorized", "captured"].includes(payment.status),
           )
         ) {
           res.sendStatus(409);
+          return;
+        }
+        if (checkOnly) {
+          res.json({ success: true, paymentPending: true });
           return;
         }
         res.json({

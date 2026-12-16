@@ -1,4 +1,7 @@
-import { openMobileCall } from "../services/mobile-call.service.js";
+import {
+  openMobileCall,
+  webCallRelay,
+} from "../services/mobile-call.service.js";
 import multer from "multer";
 import { careLimit } from "../middleware/rate-limit.js";
 import { Router } from "express";
@@ -74,6 +77,12 @@ const participants = [
   patientAccess,
   requireRole([UserRole.DOCTOR, UserRole.PATIENT]),
 ];
+router.post(
+  "/:id/call-relay",
+  ...participants,
+  careLimit("call-relay", 8),
+  webCallRelay,
+);
 const patientPhoto = multer({
   storage: multer.memoryStorage(),
   limits: {

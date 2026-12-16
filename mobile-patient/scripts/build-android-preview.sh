@@ -13,7 +13,15 @@ if [ -z "${EXPO_PUBLIC_API_ORIGIN:-}" ]; then
   EXPO_PUBLIC_API_ORIGIN=$(node -e 'process.stdout.write(require("node:util").parseEnv(require("node:fs").readFileSync(".env.local","utf8")).EXPO_PUBLIC_API_ORIGIN || "")')
   export EXPO_PUBLIC_API_ORIGIN
 fi
-unset EXPO_PUBLIC_PORTAL_ORIGIN EXPO_PUBLIC_EXPO_PROJECT_ID
+unset EXPO_PUBLIC_PORTAL_ORIGIN
+# Use an explicit preview configuration, never inherit public release credentials.
+unset EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID EXPO_PUBLIC_EXPO_PROJECT_ID HEALOS_GOOGLE_SERVICES_FILE
+if [ -f .env.preview.local ]; then
+  for name in EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID EXPO_PUBLIC_EXPO_PROJECT_ID HEALOS_GOOGLE_SERVICES_FILE; do
+    value=$(node -e 'process.stdout.write(require("node:util").parseEnv(require("node:fs").readFileSync(".env.preview.local","utf8"))[process.argv[1]] || "")' "$name")
+    if [ -n "$value" ]; then export "$name=$value"; fi
+  done
+fi
 tools="$ANDROID_HOME/build-tools/${ANDROID_BUILD_TOOLS_VERSION:-37.0.0}"
 signing="${HEALOS_TEST_SIGNING_DIR:-$HOME/.healos-android-test-signing}"
 mkdir -p "$signing"
@@ -33,13 +41,13 @@ expo prebuild --no-install --platform android
     --max-workers=2 -PreactNativeArchitectures=arm64-v8a --no-daemon --console=plain
 )
 mkdir -p dist/apk
-apk=dist/apk/HealOS-Test-0.4.0-preview.1-arm64.apk
+apk=dist/apk/HealOS-Test-0.4.0-preview.2-arm64.apk
 "$tools/apksigner" sign --ks "$key" --ks-key-alias healos-preview --ks-pass "file:$password" \
   --out "$apk" android/app/build/outputs/apk/release/app-release.apk
 "$tools/apksigner" verify --print-certs "$apk"
 badging=$("$tools/aapt" dump badging "$apk")
 manifest=$("$tools/aapt" dump xmltree "$apk" AndroidManifest.xml)
-printf '%s\n' "$badging" | grep -q "^package: name='com.healos.patient.preview' versionCode='4' versionName='0.4.0-preview.1'"
+printf '%s\n' "$badging" | grep -q "^package: name='com.healos.patient.preview' versionCode='5' versionName='0.4.0-preview.2'"
 printf '%s\n' "$badging" | grep -q "^application-label:'HealOS Test'"
 printf '%s\n' "$manifest" | grep -q 'android:allowBackup.*0x0$'
 if printf '%s\n' "$manifest" | grep -Eq 'exp\+healos-patient|READ_MEDIA_IMAGES|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|SYSTEM_ALERT_WINDOW|android:debuggable.*0xffffffff'; then

@@ -1,3 +1,5 @@
+import { canUseGoogle, chooseGoogleAccount } from "./google";
+import { PatientAlerts } from "./PatientAlerts";
 import { useState, useEffect, useRef } from "react";
 import {
   Alert,
@@ -240,6 +242,8 @@ export function Profile({
   expire: () => void;
   signOut: () => void;
 }) {
+  const [linking, setLinking] = useState(false);
+  const [linked, setLinked] = useState(false);
   const [profile, set] = useState<Chart>();
   const [failed, fail] = useState(false);
   const [editing, edit] = useState(false);
@@ -376,6 +380,33 @@ export function Profile({
         )}
         {!editing && (
           <>
+            {canUseGoogle &&
+              p &&
+              (linked ? (
+                <Text style={typography.body} accessibilityLiveRegion="polite">
+                  Google sign-in linked.
+                </Text>
+              ) : (
+                <Action
+                  secondary
+                  label="Link Google sign-in"
+                  busy={linking}
+                  onPress={async () => {
+                    setLinking(true);
+                    try {
+                      setLinked(await session.linkGoogle(chooseGoogleAccount));
+                    } catch {
+                      Alert.alert(
+                        "Couldn’t link Google",
+                        "Choose the Google account with the same email as this patient profile.",
+                      );
+                    } finally {
+                      setLinking(false);
+                    }
+                  }}
+                />
+              ))}
+            <PatientAlerts session={session} />
             <FeedbackSettings />
             <View style={s.card}>
               <View style={s.row}>

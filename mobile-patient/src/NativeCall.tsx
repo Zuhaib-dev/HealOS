@@ -1,6 +1,8 @@
+import { useKeepAwake } from "expo-keep-awake";
+import { retryDelay, restoreCallControls } from "./call-recovery";
 import { Icon } from "./Artwork";
 import { feedback } from "./feedback";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AppState, ScrollView, StyleSheet, Text, View } from "react-native";
 import type {
   MediaStream,
@@ -38,7 +40,13 @@ type PeerEvents = {
 };
 type Offer = { type: "offer"; sdp: string };
 type VideoView = ComponentType<RTCVideoViewProps>;
-type Phase = "starting" | "waiting" | "connecting" | "connected" | "failed";
+type Phase =
+  | "starting"
+  | "waiting"
+  | "connecting"
+  | "connected"
+  | "reconnecting"
+  | "failed";
 
 const labels: Record<Phase, string> = {
   starting: "Opening video visit…",
@@ -46,14 +54,29 @@ const labels: Record<Phase, string> = {
   connecting: "Connecting video…",
   connected: "Video visit connected",
   failed: "Video visit ended",
+  reconnecting: "Connection interrupted. Reconnecting…",
 };
 
+// Only an established foreground call counts as activity. Waiting rooms,
+// failures and backgrounded visits keep the normal idle lock.
+function ConnectedVisit({ activity }: { activity: () => void }) {
+  useKeepAwake("healos-visit", { suppressDeactivateWarnings: true });
+  useEffect(() => {
+    activity();
+    const timer = setInterval(activity, 30000);
+    return () => clearInterval(timer);
+  }, [activity]);
+  return null;
+}
+
 export function NativeCall({
+  activity,
   session,
   id,
   covered,
   close,
 }: {
+  activity: () => void;
   session: PatientSession;
   id: string;
   covered: boolean;
@@ -68,6 +91,8 @@ export function NativeCall({
   const [mic, setMic] = useState(true);
   const [camera, setCamera] = useState(true);
 
+  const retries = useRef(0);
+  const controls = useRef({ mic: true, camera: true });
   useEffect(() => {
     let active = true;
     let stream: MediaStream | undefined;
@@ -77,10 +102,15 @@ export function NativeCall({
       | InstanceType<typeof import("react-native-webrtc").RTCPeerConnection>
       | undefined;
     let deadline: ReturnType<typeof setTimeout> | undefined;
+    let reconnect: ReturnType<typeof setTimeout> | undefined;
+    let stable: ReturnType<typeof setTimeout> | undefined;
     const stop = () => {
+      clearTimeout(reconnect);
+      clearTimeout(stable);
       if (!active) return;
       active = false;
       clearTimeout(deadline);
+      socket?.removeAllListeners();
       socket?.disconnect();
       peer?.close();
       stream?.getTracks().forEach((track) => track.stop());
@@ -95,9 +125,33 @@ export function NativeCall({
       setError(message);
       setPhase("failed");
     };
-    const timeout = (message: string, delay: number) => {
+    const recover = (message: string, status = 0) => {
+      if (!active) return;
+      const delay = retryDelay(
+        retries.current,
+        AppState.currentState === "active",
+        status,
+      );
+      if (delay === null) {
+        fail(message);
+        return;
+      }
+      stop();
+      retries.current++;
+      setLocal(undefined);
+      setRemote(undefined);
+      setPhase("reconnecting");
+      reconnect = setTimeout(() => {
+        if (AppState.currentState === "active") retry((n) => n + 1);
+        else close();
+      }, delay);
+    };
+    const timeout = (message: string, delay: number, retryable = false) => {
       clearTimeout(deadline);
-      deadline = setTimeout(() => fail(message), delay);
+      deadline = setTimeout(
+        () => (retryable ? recover(message) : fail(message)),
+        delay,
+      );
     };
     const state = AppState.addEventListener("change", (next) => {
       if (next === "background") {
@@ -123,6 +177,7 @@ export function NativeCall({
           stream.release();
           return;
         }
+        restoreCallControls(stream, controls.current);
         setRtcView(() => rtc.RTCView);
         setLocal(stream);
         const connection = new rtc.RTCPeerConnection({
@@ -178,27 +233,35 @@ export function NativeCall({
           if (!active) return;
           if (connection.connectionState === "connected") {
             clearTimeout(deadline);
+            clearTimeout(stable);
+            stable = setTimeout(() => {
+              retries.current = 0;
+            }, 15000);
             setPhase("connected");
           } else if (connection.connectionState === "failed") {
-            fail(
+            recover(
               "Video could not connect on this network. Try again or use the web portal.",
             );
           } else if (connection.connectionState === "disconnected") {
-            setPhase("connecting");
+            clearTimeout(stable);
+            setPhase("reconnecting");
             timeout(
               "The network connection dropped. Rejoin to continue.",
-              12000,
+              8000,
+              true,
             );
           }
         });
         channel.on("connect", () => channel.emit("webrtc:join_call", id));
         channel.on("connect_error", () =>
-          fail(
+          (channel.active ? recover : fail)(
             "Couldn’t open the video connection. Check your network and rejoin.",
           ),
         );
-        channel.on("disconnect", () =>
-          fail("The connection closed. Rejoin if your visit is still active."),
+        channel.on("disconnect", (reason) =>
+          (reason === "io server disconnect" ? fail : recover)(
+            "The connection closed. Rejoin if your visit is still active.",
+          ),
         );
         channel.on(
           "webrtc:room_state",
@@ -261,10 +324,11 @@ export function NativeCall({
         channel.connect();
       } catch (error) {
         if (error instanceof AuthError) {
-          fail(
+          recover(
             error.status === 404
               ? "This video visit is no longer available."
               : "Couldn’t open this video visit. Check your sign-in and connection.",
+            error.status,
           );
         } else {
           fail(
@@ -292,6 +356,9 @@ export function NativeCall({
       accessibilityElementsHidden={covered}
       importantForAccessibility={covered ? "no-hide-descendants" : "auto"}
     >
+      {phase === "connected" && !covered && (
+        <ConnectedVisit activity={activity} />
+      )}
       <Text accessibilityRole="header" style={styles.title}>
         Video visit
       </Text>
@@ -343,6 +410,7 @@ export function NativeCall({
             onPress={() => {
               void feedback("select");
               toggle(local.getAudioTracks(), !mic);
+              controls.current.mic = !mic;
               setMic(!mic);
             }}
           />
@@ -353,6 +421,7 @@ export function NativeCall({
             onPress={() => {
               void feedback("select");
               toggle(local.getVideoTracks(), !camera);
+              controls.current.camera = !camera;
               setCamera(!camera);
             }}
           />
@@ -365,8 +434,7 @@ export function NativeCall({
           onPress={() => {
             setPhase("starting");
             setError("");
-            setMic(true);
-            setCamera(true);
+            retries.current = 0;
             retry(attempt + 1);
           }}
         />

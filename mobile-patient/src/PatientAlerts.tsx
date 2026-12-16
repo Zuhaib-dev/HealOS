@@ -24,7 +24,13 @@ export function PatientAlerts({ session }: { session: PatientSession }) {
     if (supported) {
       void session
         .notifications()
-        .then((result) => {
+        .then(async (result) => {
+          if (result.enabled) {
+            const notifications = await import("expo-notifications");
+            const permissions = await notifications.getPermissionsAsync();
+            if (active.current && !permissions.granted)
+              result = await session.notifications(null);
+          }
           if (active.current) {
             setEnabled(result.enabled);
             setAvailable(result.available);
@@ -44,11 +50,11 @@ export function PatientAlerts({ session }: { session: PatientSession }) {
     try {
       const token = enabled
         ? null
-        : (
-            await (
-              await permitNotifications()
-            ).getExpoPushTokenAsync({ projectId })
-          ).data;
+        : await session.withPrivatePicker(async () => {
+            const notifications = await permitNotifications();
+            return (await notifications.getExpoPushTokenAsync({ projectId }))
+              .data;
+          });
       if (!active.current) return;
       const result = await session.notifications(token);
       setEnabled(result.enabled);

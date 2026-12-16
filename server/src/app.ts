@@ -1,3 +1,4 @@
+import { startPushReceiptChecks } from "./services/mobile-push.service.js";
 // ============================================
 // HealOS Server — Application Entry Point
 // ============================================
@@ -153,6 +154,7 @@ const startServer = async () => {
 
   try {
     await connectDB();
+    startPushReceiptChecks();
   } catch (error) {
     console.error("⚠️ MongoDB connection warning:", error);
   }

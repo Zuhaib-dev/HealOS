@@ -316,13 +316,23 @@ export class PatientSession {
   }
 
   async signIn(
-    action: "login" | "verify-otp",
+    action: "login" | "verify-otp" | "google",
     body: unknown,
     remember: boolean,
   ) {
     const generation = this.generation;
+    if (action === "google" && !this.origin?.startsWith("https://"))
+      throw new AuthError(403);
     const data = await this.request("/auth/mobile/" + action, body);
     return this.establish(data, generation, remember);
+  }
+
+  async linkGoogle(pick: () => Promise<string | null>) {
+    if (!this.origin?.startsWith("https://")) throw new AuthError(403);
+    const idToken = await this.withPrivatePicker(pick);
+    if (!idToken) return false;
+    await this.write("/auth/mobile/google/link", { idToken }, "POST");
+    return true;
   }
 
   private async establish(
@@ -651,7 +661,7 @@ export class PatientSession {
         path + "/order",
         {
           ...target,
-          ...(kind === "advance" && !open ? { checkOnly: true } : {}),
+          ...(!open ? { checkOnly: true } : {}),
         },
         "POST",
       ),

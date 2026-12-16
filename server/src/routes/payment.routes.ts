@@ -69,6 +69,7 @@ router.post(
   mobileRefundStatus,
 );
 const invoice = z.object({ invoiceId: visitId }).strict();
+const invoiceOrder = invoice.extend({ checkOnly: z.literal(true).optional() });
 const verification = invoice
   .extend({
     razorpay_order_id: z.string().regex(/^order_[A-Za-z0-9]+$/),
@@ -77,7 +78,7 @@ const verification = invoice
   })
   .strict();
 const validate =
-  (schema: typeof invoice | typeof verification): RequestHandler =>
+  (schema: typeof invoiceOrder | typeof verification): RequestHandler =>
   (req, res, next) => {
     if (!schema.safeParse(req.body).success) {
       res.sendStatus(400);
@@ -100,7 +101,7 @@ router.post(
   verifyToken,
   eligible,
   requireCheckout,
-  validate(invoice),
+  validate(invoiceOrder),
   careLimit("invoice-order", 6),
   createRazorpayOrder,
 );

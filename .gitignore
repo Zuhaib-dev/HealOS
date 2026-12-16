@@ -76,3 +76,6 @@ temp/
 # ========================
 HealOS_ Your Health Journey, Simplified/
 .agents/
+google-services*.json
+**/*firebase-adminsdk*.json
+GoogleService-Info*.plist

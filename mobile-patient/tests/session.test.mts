@@ -261,3 +261,30 @@ test("a failed secure write prevents remembered sign-in", async (t) => {
   await assert.rejects(session.me(), { status: 401 });
   assert.equal(await vault.read(), null);
 });
+
+test("Google sign-in requires HTTPS and persists only the rotating HealOS credential", async (t) => {
+  const vault = memoryVault();
+  const body = { idToken: "synthetic-google-token" };
+  const local = new PatientSession("http://127.0.0.1:5001", vault);
+  await assert.rejects(local.signIn("google", body, true), { status: 403 });
+  const patientSession = new PatientSession(origin, vault);
+  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    if (url.endsWith("/google")) {
+      assert.deepEqual(JSON.parse(String(init.body)), body);
+      return response({ ...pair, user: patient });
+    }
+    return response({ success: true, user: patient });
+  });
+  assert.deepEqual(await patientSession.signIn("google", body, true), patient);
+  assert.deepEqual(JSON.parse((await vault.read())!), {
+    origin,
+    refreshToken: "refresh",
+  });
+  await assert.rejects(
+    patientSession.linkGoogle(async () => {
+      patientSession.lock();
+      return body.idToken;
+    }),
+    { status: 499 },
+  );
+});

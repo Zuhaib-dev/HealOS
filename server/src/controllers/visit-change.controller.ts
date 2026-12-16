@@ -9,6 +9,7 @@ import {
   Invoice,
   User,
 } from "../models";
+import { notifyPatient } from "../services/mobile-push.service.js";
 import { getIO } from "../socket.js";
 import { changeEligible } from "./patient-visits.controller.js";
 import { getClinicDateKey } from "../utils/clinic-date.js";
@@ -142,14 +143,15 @@ export const decide = handle(async (req, res) => {
   }
   const filter = { ...pending(), _id: id, "change.key": input.data.key };
   if (!input.data.approve) {
-    const result = await Appointment.updateOne(filter, {
+    const result = await Appointment.findOneAndUpdate(filter, {
       $set: { "change.state": "DECLINED" },
     });
-    res.sendStatus(result.modifiedCount ? 200 : 409);
+    if (result) notifyPatient(String(result.patient));
+    res.sendStatus(result ? 200 : 409);
     return;
   }
   // Commit both documents together. A standalone Mongo server must fail closed.
-  await Appointment.db.transaction(async (session) => {
+  const patient = await Appointment.db.transaction(async (session) => {
     const row = await Appointment.findOne(filter)
       .select("+change")
       .session(session);
@@ -248,7 +250,9 @@ export const decide = handle(async (req, res) => {
       ).modifiedCount
     )
       throw Error();
+    return String(row.patient);
   });
+  notifyPatient(patient);
   getIO().emit("appointment_updated", { appointmentId: id });
   res.sendStatus(200);
 });

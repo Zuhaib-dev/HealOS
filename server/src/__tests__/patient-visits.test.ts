@@ -271,7 +271,11 @@ it("encrypts messages, scopes participants, deduplicates and honors opt-out", as
   await send(a.token, settings, { token }, "put").expect(400);
   const mock = jest
     .spyOn(global, "fetch")
-    .mockResolvedValue(new Response("{}"));
+    .mockResolvedValue(
+      new Response(
+        JSON.stringify({ data: [{ status: "ok", id: "synthetic" }] }),
+      ),
+    );
   const previous = envConfig.MOBILE_PUSH;
   try {
     envConfig.MOBILE_PUSH = "on";
@@ -284,7 +288,12 @@ it("encrypts messages, scopes participants, deduplicates and honors opt-out", as
     expect(mock).toHaveBeenCalledTimes(1);
     const payload = JSON.parse(String(mock.mock.calls[0]![1]!.body));
     expect(payload).toEqual([
-      { to: token, body: "Open HealOS to check for updates.", ttl: 900 },
+      {
+        to: token,
+        body: "Open HealOS to check for updates.",
+        ttl: 900,
+        channelId: "updates",
+      },
     ]);
     await send(a.token, settings, { token: null }, "put").expect(200);
     const after = (await read(a.token, path)).body;

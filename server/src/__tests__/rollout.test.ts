@@ -248,6 +248,18 @@ it("requires a secure relay for hosted mobile video", async () => {
     const { body } = await open()
       .expect(200)
       .expect("Cache-Control", /no-store/);
+    const relay = (web: string) =>
+      api
+        .post("/api/v1/appointments/" + visit.id + "/call-relay")
+        .auth(web, { type: "bearer" })
+        .send({});
+    const webResult = await relay(generateToken(doctor.id, doctor.role))
+      .expect(200)
+      .expect("Cache-Control", /no-store/);
+    expect(webResult.body.iceServers[0].urls).toBe("turns:relay.example.test");
+    expect(webResult.body.ticket).toBeUndefined();
+    await relay((await account(UserRole.DOCTOR)).web).expect(404);
+    await relay(token).expect(403);
     expect(body.iceServers).toContainEqual({
       urls: "turns:relay.example.test",
       username: expect.any(String),

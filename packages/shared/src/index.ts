@@ -13,3 +13,4 @@ export * from "./validators/index.js";
 export * from "./patient-library.js";
 export * from "./patient-notices.js";
 export * from "./patient-care.js";
+export * from "./patient-chart.js";

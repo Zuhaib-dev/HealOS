@@ -418,3 +418,37 @@ test("invoice checkout checks the amount and callback before submitting verifica
   assert.equal(verified, 1);
   assert.ok(!saved()?.includes(callback.razorpay_payment_id));
 });
+
+test("requires a matching checkout mode and preserves an interrupted advance for reconciliation",async t=>{
+ let live=false;
+ const {session}=await setup(t,async(path,init)=>{
+  assert.equal(new Headers(init.headers).get("X-HealOS-Checkout"),"2");
+  if(path==="/payment/mobile-invoice")return respond({success:true,available:true,mode:"live"});
+  assert.equal(path,"/payment/mobile-advance/order");
+  const body=JSON.parse(String(init.body));
+  assert.equal(body.appointmentId,visit.id);
+  if(body.checkOnly)return respond({success:true,paymentApplied:true});
+  return respond({success:true,keyId:live?"rzp_live_Test":"rzp_test_Test",order:{id:"order_Test",amount:1200,currency:"INR",status:"created"}});
+ });
+ let opened=0;
+ const pay=()=>session.payAdvance(visit.id,1200,async()=>{opened++;assert.equal(session.isNativeCheckoutOpen(),true);throw Error("Interrupted")});
+ await assert.rejects(pay());
+ assert.equal(opened,0);
+ live=true;
+ await assert.rejects(pay(),/Interrupted/);
+ assert.equal(opened,1);
+ assert.equal(session.isNativeCheckoutOpen(),false);
+ assert.equal(await session.payAdvance(visit.id,1200),true);
+});
+test("keeps report searches out of URLs and storage and checks the original file identity",async t=>{
+ const {session,saved}=await setup(t,async(path,init)=>{
+  if(path.endsWith("/file"))return respond({success:true,id:"b".repeat(24),mime:"image/png",data:"iVBORw0KGgo="});
+  assert.equal(path,"/patient/library/reports/search");
+  assert.equal(init.method,"POST");
+  assert.deepEqual(JSON.parse(String(init.body)),{title:"Sample"});
+  return respond({success:true,kind:"reports",items:[],nextCursor:null});
+ });
+ await session.records("reports",undefined,undefined,"Sample");
+ await assert.rejects(session.original(visit.id));
+ assert.ok(!saved()?.includes("Sample"));
+});

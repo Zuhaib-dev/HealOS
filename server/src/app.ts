@@ -64,6 +64,7 @@ app.use(
     API_PREFIX + "/onboarding",
     API_PREFIX + "/appointments/book",
     API_PREFIX + "/patient/mobile-profile",
+    API_PREFIX + "/patient/mobile-chart",
   ],
   express.json({ limit: "32kb" }),
   express.urlencoded({ extended: false, limit: "32kb" }),

@@ -1,5 +1,6 @@
 import { Icon, type IconName } from "./Artwork";
 import { color, layout, typography } from "./theme";
+import Animated, { useReducedMotion } from "react-native-reanimated";
 import { useState } from "react";
 import {
   ActivityIndicator,
@@ -73,52 +74,66 @@ export function Action({
   icon?: IconName;
   tone?: "normal" | "danger";
 }) {
+  const [down, setDown] = useState(false);
+  const reduced = useReducedMotion();
   return (
-    <Pressable
-      android_ripple={{ color: secondary ? color.mint : color.onDarkRule }}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ disabled: busy || disabled, busy }}
-      disabled={busy || disabled}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.action,
-        !secondary && styles.primary,
-        tone === "danger" && (secondary ? styles.dangerOutline : styles.danger),
-        (pressed || disabled) && styles.dim,
-      ]}
+    <Animated.View
+      style={{
+        flexShrink: 1,
+        transitionProperty: "transform",
+        transitionDuration: reduced ? 0 : 110,
+        transform: [{ scale: down && !reduced ? 0.97 : 1 }],
+      }}
     >
-      {busy ? (
-        <ActivityIndicator
-          accessibilityLabel="Working"
-          color={secondary ? color.accent : color.surface}
-        />
-      ) : (
-        <>
-          {icon && (
-            <Icon
-              name={icon}
-              size={20}
-              tint={
-                secondary
-                  ? tone === "danger"
-                    ? color.danger
-                    : color.accent
-                  : color.inverse
-              }
-            />
-          )}
-          <Text
-            style={[
-              secondary ? styles.link : styles.primaryText,
-              secondary && tone === "danger" && styles.dangerText,
-            ]}
-          >
-            {label}
-          </Text>
-        </>
-      )}
-    </Pressable>
+      <Pressable
+        onPressIn={() => setDown(true)}
+        onPressOut={() => setDown(false)}
+        android_ripple={{ color: secondary ? color.mint : color.onDarkRule }}
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        accessibilityState={{ disabled: busy || disabled, busy }}
+        disabled={busy || disabled}
+        onPress={onPress}
+        style={({ pressed }) => [
+          styles.action,
+          !secondary && styles.primary,
+          tone === "danger" &&
+            (secondary ? styles.dangerOutline : styles.danger),
+          (pressed || disabled) && styles.dim,
+        ]}
+      >
+        {busy ? (
+          <ActivityIndicator
+            accessibilityLabel="Working"
+            color={secondary ? color.accent : color.surface}
+          />
+        ) : (
+          <>
+            {icon && (
+              <Icon
+                name={icon}
+                size={20}
+                tint={
+                  secondary
+                    ? tone === "danger"
+                      ? color.danger
+                      : color.accent
+                    : color.inverse
+                }
+              />
+            )}
+            <Text
+              style={[
+                secondary ? styles.link : styles.primaryText,
+                secondary && tone === "danger" && styles.dangerText,
+              ]}
+            >
+              {label}
+            </Text>
+          </>
+        )}
+      </Pressable>
+    </Animated.View>
   );
 }
 
@@ -140,6 +155,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 12,
     minHeight: 52,
+    fontFamily: "DMSans_400Regular",
     fontSize: 17,
     color: color.ink,
   },
@@ -171,13 +187,13 @@ const styles = StyleSheet.create({
     color: color.inverse,
     flexShrink: 1,
     fontSize: 16,
-    fontWeight: "700",
+    fontFamily: "DMSans_700Bold",
     textAlign: "center",
   },
   link: {
     flexShrink: 1,
     fontSize: 15,
-    fontWeight: "600",
+    fontFamily: "DMSans_600SemiBold",
     color: color.accent,
     textAlign: "center",
   },

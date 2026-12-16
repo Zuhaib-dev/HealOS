@@ -1,17 +1,17 @@
 // Hallmark · modern minimal · calm clinical dashboard · evergreen accents
 export const color = {
-  paper: "#F5F7F3",
+  paper: "#F5F7F6",
   surface: "#FFFFFF",
   ink: "#142822",
   muted: "#4A6158",
   line: "#D8E4DD",
-  accent: "#12604A",
-  deep: "#103C32",
+  accent: "#006652",
+  deep: "#093F39",
   focus: "#08684E",
   field: "#82958B",
   placeholder: "#5C7066",
-  mint: "#DDF3E7",
-  pale: "#EEF5EF",
+  mint: "#CFF4E8",
+  pale: "#E9F4F0",
   light: "#D6EEE1",
   onDarkRule: "#4A7669",
   gold: "#FFE2A2",
@@ -20,6 +20,10 @@ export const color = {
   danger: "#A12925",
   dangerWash: "#FBEAE7",
   inverse: "#F4FFF8",
+  sky: "#E1EEFA",
+  navy: "#235788",
+  lavender: "#F0EBFC",
+  violet: "#5A4690",
   scrim: "#09261F",
 } as const;
 
@@ -30,32 +34,42 @@ export const layout = {
   panelRadius: 26,
   contentMax: 640,
 } as const;
-export const motion = { enter: 190, shift: 9 } as const;
+export const motion = { enter: 145, shift: 5 } as const;
 export const typography = {
   title: {
-    fontSize: 34,
-    fontWeight: "700",
+    fontSize: 32,
+    fontFamily: "DMSans_700Bold",
     letterSpacing: -1.25,
     color: color.ink,
   },
   section: {
     fontSize: 21,
-    fontWeight: "700",
+    fontFamily: "DMSans_700Bold",
     letterSpacing: -0.45,
     color: color.ink,
   },
-  label: { fontSize: 15, fontWeight: "600", color: color.ink },
-  body: { fontSize: 16, lineHeight: 24, color: color.ink },
-  caption: { fontSize: 14, lineHeight: 21, color: color.muted },
+  label: { fontSize: 15, fontFamily: "DMSans_600SemiBold", color: color.ink },
+  body: {
+    fontFamily: "DMSans_400Regular",
+    fontSize: 16,
+    lineHeight: 24,
+    color: color.ink,
+  },
+  caption: {
+    fontFamily: "DMSans_400Regular",
+    fontSize: 14,
+    lineHeight: 21,
+    color: color.muted,
+  },
   eyebrow: {
     fontSize: 12,
-    fontWeight: "700",
+    fontFamily: "DMSans_700Bold",
     letterSpacing: 1.1,
     color: color.accent,
   },
   amount: {
     fontSize: 26,
-    fontWeight: "700",
+    fontFamily: "DMSans_700Bold",
     fontVariant: ["tabular-nums"],
     letterSpacing: -0.6,
     color: color.ink,

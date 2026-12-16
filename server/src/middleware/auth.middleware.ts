@@ -114,7 +114,7 @@ export const verifyToken = async (
       const libraryRead =
         req.method === "GET" &&
         req.baseUrl === API_PREFIX + "/patient" &&
-        /^\/library\/(?:(?:consultations|medications|bills|reports)(?:\/[a-f0-9]{24})?|reports\/[a-f0-9]{24}\/preview)$/.test(
+        /^\/library\/(?:(?:consultations|medications|bills|reports)(?:\/[a-f0-9]{24})?|reports\/[a-f0-9]{24}\/(?:preview|file))$/.test(
           req.path,
         );
       const visitRead =
@@ -142,6 +142,18 @@ export const verifyToken = async (
               req.path,
             )) ||
           (req.method === "POST" && req.path === "/book"));
+      const chartAccess =
+        req.baseUrl === API_PREFIX + "/patient" &&
+        ((["GET", "PUT"].includes(req.method) &&
+          (req.path === "/mobile-chart" ||
+            /^\/mobile-chart\/doses\/[a-f0-9]{24}$/.test(req.path))) ||
+          (req.method === "GET" && req.path === "/mobile-chart/overview") ||
+          (req.method === "POST" &&
+            [
+              "/mobile-chart/upload",
+              "/mobile-chart/ai",
+              "/library/reports/search",
+            ].includes(req.path)));
       const profileAccess =
         req.baseUrl === API_PREFIX + "/patient" &&
         req.path === "/mobile-profile" &&
@@ -159,6 +171,7 @@ export const verifyToken = async (
               "/mobile-invoice/refunds",
             ].includes(req.path)));
       if (
+        !chartAccess &&
         !invoiceCheckout &&
         !bookingAccess &&
         !profileAccess &&

@@ -3,6 +3,7 @@ import { Platform, Text, View, StyleSheet } from "react-native";
 import Constants, { ExecutionEnvironment } from "expo-constants";
 import { feedback } from "./feedback";
 import { Action } from "./Form";
+import { PortalAction } from "./VisitTools";
 import { color } from "./theme";
 import type { PatientSession } from "./session";
 
@@ -24,21 +25,37 @@ export function InvoiceCheckout({
   refresh: () => void;
   advance?: boolean;
 }) {
-  const [available, setAvailable] = useState(false);
+  const [mode, setMode] = useState<"sandbox" | "live" | null | undefined>(
+    canUseNativeCheckout ? undefined : null,
+  );
   const [busy, setBusy] = useState(false);
   const [uncertain, setUncertain] = useState(false);
   useEffect(() => {
-    if (!canUseNativeCheckout) return;
+    if (!canUseNativeCheckout) {
+      return;
+    }
     const controller = new AbortController();
     void session
-      .invoiceCheckoutAvailable(controller.signal)
+      .checkoutMode(controller.signal)
       .then((value) => {
-        if (!controller.signal.aborted) setAvailable(value);
+        if (!controller.signal.aborted) setMode(value);
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (!controller.signal.aborted) setMode(null);
+      });
     return () => controller.abort();
   }, [session]);
-  if (!available) return null;
+  if (mode === undefined)
+    return <Text style={styles.copy}>Checking payment options…</Text>;
+  if (!mode)
+    return advance ? (
+      <Text style={styles.copy}>
+        Checkout unavailable. Check the booking again before paying.
+      </Text>
+    ) : (
+      <PortalAction page="billing" />
+    );
+  const test = mode === "sandbox";
   async function pay() {
     if (checkoutInProgress.has(session)) return;
     checkoutInProgress.add(session);
@@ -50,18 +67,20 @@ export function InvoiceCheckout({
         : session.payInvoice.bind(session);
       if (uncertain) {
         const applied = await pay(id, due);
-        if (!applied && advance) return;
+        if (!applied) {
+          setUncertain(false);
+          return;
+        }
       } else {
         const razorpay = (await import("react-native-razorpay")).default;
-        const applied = await pay(id, due, (details) =>
-          razorpay.open({
+        const applied = await pay(id, due, (details) => {
+          if (details.key.startsWith("rzp_test_") !== test) throw Error();
+          return razorpay.open({
             ...details,
             name: "HealOS",
-            description: advance
-              ? "Test booking advance"
-              : "Test invoice payment",
-          }),
-        );
+            description: advance ? "Booking advance" : "Invoice payment",
+          });
+        });
         if (applied) void feedback("success", true);
       }
       refresh();
@@ -74,16 +93,19 @@ export function InvoiceCheckout({
   }
   return (
     <View style={styles.actions}>
-      <Text style={styles.copy}>
-        Razorpay test mode. Use test payment details.
-      </Text>
+      {test && (
+        <Text style={styles.copy}>
+          Razorpay test mode. Use test payment details.
+        </Text>
+      )}
       <Action
         label={
           uncertain
             ? "Check previous payment"
-            : advance
-              ? "Pay booking advance in test mode"
-              : "Pay invoice in test mode"
+            : (test ? "Test payment · " : "Pay ") +
+              "₹" +
+              (due / 100).toFixed(2) +
+              (advance ? " advance" : " with Razorpay")
         }
         busy={busy}
         onPress={() => void pay()}

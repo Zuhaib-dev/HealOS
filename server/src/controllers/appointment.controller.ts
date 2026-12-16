@@ -88,7 +88,7 @@ export const bookAppointment = async (
       if (await replay()) return;
     }
     const online = mobile?.success ? mobile.data.online : undefined;
-    if (online && !mobileCheckoutEnabled()) {
+    if (online && !mobileCheckoutEnabled(req)) {
       res.sendStatus(403);
       return;
     }
@@ -452,7 +452,7 @@ export const getDoctorAvailability = async (
             nextSlot: availableSlots[0]?.start,
             slotsRemaining,
             consultationFee: availability.consultationFee,
-            advance: mobileCheckoutEnabled()
+            advance: mobileCheckoutEnabled(req)
               ? Math.min(availability.advanceFee, availability.consultationFee)
               : undefined,
             key: randomUUID(),

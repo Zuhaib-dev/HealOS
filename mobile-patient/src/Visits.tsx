@@ -21,8 +21,10 @@ import type {
   VisitDetail,
   VisitView,
 } from "@healos/shared";
-import { HealOSMark, Icon } from "./Artwork";
-import { BookVisit, Profile } from "./Care";
+import { HealOSMark, Icon, Hospital } from "./Artwork";
+import { BookVisit } from "./Care";
+import { Profile } from "./Profile";
+import { Health, HealthSummary, useOverview } from "./HealthOverview";
 import { Library } from "./Library";
 import { Action } from "./Form";
 import { AuthError, type PatientSession } from "./session";
@@ -48,7 +50,9 @@ type Props = {
 };
 const shortcuts = [
   ["messages", "Messages"],
-  ["reports", "Reports"],
+  ["reports", "Results"],
+  ["medications", "Medicines"],
+  ["vitals", "Vitals"],
   ["bills", "Bills"],
 ] as const;
 type Shortcut = (typeof shortcuts)[number][0] | "book";
@@ -68,7 +72,9 @@ export function Visits({
   const { width, fontScale } = useWindowDimensions();
   const { compactTabs } = patientLayout(width, fontScale);
   const bookingBack = useRef<(() => boolean) | null>(null);
-  const [tool, setTool] = useState<"booking" | "profile" | "messages">();
+  const [tool, setTool] = useState<
+    "booking" | "profile" | "messages" | "vitals"
+  >();
   const expire = useCallback(
     () => exit(false, "Session expired. Please sign in again."),
     [exit],
@@ -77,6 +83,9 @@ export function Visits({
   const [kind, setKind] = useState<LibraryKind>("consultations");
   const [id, open] = useState<string>();
   const [call, setCall] = useState<string>();
+  useEffect(() => {
+    if (!covered && !call) return session.watchUpdates();
+  }, [covered, call, session]);
   const endCall = useCallback(() => setCall(undefined), []);
   useEffect(() => {
     const subscription = BackHandler.addEventListener(
@@ -113,7 +122,11 @@ export function Visits({
         covered={covered}
       />
     );
-  if (covered && !session.isNativePickerOpen())
+  if (
+    covered &&
+    !session.isNativePickerOpen() &&
+    !session.isNativeCheckoutOpen()
+  )
     return (
       <View style={s.cover}>
         <HealOSMark />
@@ -179,6 +192,16 @@ export function Visits({
             open(value);
           }}
         />
+      ) : tool === "vitals" ? (
+        <Health
+          session={session}
+          expire={expire}
+          results={() => {
+            setKind("reports");
+            setTab("records");
+            setTool(undefined);
+          }}
+        />
       ) : tool === "profile" ? (
         <Profile session={session} expire={expire} signOut={() => exit()} />
       ) : tab === "records" ? (
@@ -195,7 +218,8 @@ export function Visits({
           <VisitContent
             go={(destination) => {
               void feedback("select");
-              if (destination === "messages") setTool("messages");
+              if (destination === "vitals") setTool("vitals");
+              else if (destination === "messages") setTool("messages");
               else if (destination === "book") setTool("booking");
               else {
                 setKind(destination);
@@ -250,6 +274,18 @@ export function Visits({
               </Pressable>
             );
           })}
+        </View>
+      )}
+      {covered && (
+        <View
+          accessibilityViewIsModal
+          style={[
+            StyleSheet.absoluteFill,
+            s.cover,
+            { backgroundColor: color.paper },
+          ]}
+        >
+          <HealOSMark />
         </View>
       )}
     </View>
@@ -341,7 +377,19 @@ function VisitContent({
     return () => active.current?.abort();
   }, [load]);
 
+  useEffect(
+    () =>
+      session.onUpdate(() => {
+        if (!id && !active.current) void load("refresh");
+      }),
+    [load, id, session],
+  );
   const home = tab === "home" && !id;
+  const onExpire = useCallback(
+    () => exit(false, "Session expired. Please sign in again."),
+    [exit],
+  );
+  const overview = useOverview(session, onExpire, home);
   const title = id
     ? "Visit details"
     : home
@@ -361,14 +409,27 @@ function VisitContent({
         maxToRenderPerBatch={6}
         windowSize={5}
         refreshing={loading === "refresh"}
-        onRefresh={() => void load("refresh")}
+        onRefresh={() => {
+          void load("refresh");
+          if (home) overview.reload();
+        }}
         ListHeaderComponent={
           <View style={s.heading}>
             {home && (
               <View style={s.greeting}>
-                <Text style={typography.eyebrow}>YOUR CARE</Text>
+                <Text style={typography.eyebrow}>
+                  {new Date()
+                    .toLocaleDateString("en-IN", {
+                      weekday: "long",
+                      month: "short",
+                      day: "numeric",
+                    })
+                    .toUpperCase()}
+                </Text>
                 <Text accessibilityRole="header" style={typography.title}>
-                  Care overview
+                  {overview.data?.name
+                    ? "Hello, " + overview.data.name.trim().split(/\s+/)[0]
+                    : "My care"}
                 </Text>
                 <Action
                   label="Book a visit"
@@ -438,12 +499,18 @@ function VisitContent({
             />
           ) : error ? undefined : (
             <View style={s.card}>
-              <View style={s.iconTile}>
-                <Icon
-                  name={tab === "history" ? "history" : "calendarSearch"}
-                  size={24}
-                />
-              </View>
+              {home ? (
+                <View style={{ width: 156, height: 81, alignSelf: "center" }}>
+                  <Hospital />
+                </View>
+              ) : (
+                <View style={s.iconTile}>
+                  <Icon
+                    name={tab === "history" ? "history" : "calendarSearch"}
+                    size={24}
+                  />
+                </View>
+              )}
               <Text style={s.name}>
                 {tab === "history"
                   ? "No visit history yet"
@@ -460,6 +527,16 @@ function VisitContent({
         ListFooterComponent={
           <View style={s.footer}>
             {home && <QuickActions go={go} />}
+            {home && overview.data && (
+              <HealthSummary data={overview.data} open={() => go("vitals")} />
+            )}
+            {home && overview.failed && (
+              <Action
+                secondary
+                label="Reload health snapshot"
+                onPress={overview.reload}
+              />
+            )}
             {error ? (
               <>
                 <Text
@@ -503,7 +580,7 @@ function QuickActions({ go }: Pick<ScreenProps, "go">) {
   return (
     <View style={s.actions}>
       <Text style={s.section} accessibilityRole="header">
-        Care tools
+        Quick access
       </Text>
       <View style={s.shortcuts}>
         {shortcuts.map(([key, label]) => (
@@ -517,8 +594,27 @@ function QuickActions({ go }: Pick<ScreenProps, "go">) {
               pressed && s.pressed,
             ]}
           >
-            <View style={s.iconTile}>
-              <Icon name={key} size={22} />
+            <View
+              style={[
+                s.iconTile,
+                key === "medications" && { backgroundColor: color.lavender },
+                key === "reports" && { backgroundColor: color.sky },
+                key === "bills" && { backgroundColor: color.amber },
+              ]}
+            >
+              <Icon
+                name={key}
+                size={22}
+                tint={
+                  key === "medications"
+                    ? color.violet
+                    : key === "reports"
+                      ? color.navy
+                      : key === "bills"
+                        ? color.bronze
+                        : color.accent
+                }
+              />
             </View>
             <View style={s.flex}>
               <Text style={s.shortLabel}>{label}</Text>
@@ -792,7 +888,7 @@ const s = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  shortLabel: typography.label,
+  shortLabel: { ...typography.label, fontSize: 14 },
   accountButton: {
     width: layout.target,
     height: layout.target,
@@ -801,8 +897,12 @@ const s = StyleSheet.create({
     justifyContent: "center",
     backgroundColor: color.mint,
   },
-  brandCaption: { fontSize: 12, color: color.muted, fontWeight: "600" },
-  greeting: { gap: 8, marginBottom: 16 },
+  brandCaption: {
+    fontSize: 12,
+    color: color.muted,
+    fontFamily: "DMSans_600SemiBold",
+  },
+  greeting: { gap: 12, marginBottom: 18 },
   notice: {
     borderTopWidth: 1,
     borderColor: color.line,
@@ -829,7 +929,7 @@ const s = StyleSheet.create({
     flexWrap: "wrap",
   },
   brandRow: { flexDirection: "row", alignItems: "center", gap: 6 },
-  brand: { fontWeight: "700", fontSize: 24, color: color.deep },
+  brand: { fontFamily: "DMSans_700Bold", fontSize: 24, color: color.deep },
   cover: { flex: 1, justifyContent: "center", alignItems: "center", gap: 8 },
   page: { flexGrow: 1, paddingHorizontal: layout.gutter, paddingBottom: 16 },
   heading: { gap: 5, paddingTop: 14, paddingBottom: 16 },
@@ -864,17 +964,26 @@ const s = StyleSheet.create({
     paddingVertical: 5,
     backgroundColor: color.mint,
   },
-  badge: { fontSize: 13, fontWeight: "700", color: color.accent },
+  badge: { fontSize: 13, fontFamily: "DMSans_700Bold", color: color.accent },
   warm: { backgroundColor: color.amber },
   brown: { color: color.bronze },
   cancelled: { backgroundColor: color.dangerWash },
   cancelledText: { color: color.danger },
-  category: { fontSize: 14, fontWeight: "600", color: color.muted },
-  date: { color: color.deep, fontWeight: "700", fontSize: 21, marginTop: 8 },
+  category: {
+    fontSize: 14,
+    fontFamily: "DMSans_600SemiBold",
+    color: color.muted,
+  },
+  date: {
+    color: color.deep,
+    fontFamily: "DMSans_700Bold",
+    fontSize: 21,
+    marginTop: 8,
+  },
   heroDate: { color: color.inverse, fontSize: 27, letterSpacing: -0.8 },
   time: {
     fontSize: 17,
-    fontWeight: "600",
+    fontFamily: "DMSans_600SemiBold",
     color: color.accent,
     fontVariant: ["tabular-nums"],
   },
@@ -883,10 +992,10 @@ const s = StyleSheet.create({
   gold: { color: color.gold },
   divider: { height: 1, backgroundColor: color.line, marginVertical: 8 },
   darkLine: { backgroundColor: color.onDarkRule },
-  name: { fontSize: 19, color: color.ink, fontWeight: "700" },
+  name: { fontSize: 19, color: color.ink, fontFamily: "DMSans_700Bold" },
   copy: { color: color.muted, fontSize: 16, lineHeight: 23 },
   arrive: { color: color.light, fontSize: 15, marginTop: 6 },
-  link: { fontSize: 16, color: color.accent, fontWeight: "700" },
+  link: { fontSize: 16, color: color.accent, fontFamily: "DMSans_700Bold" },
 
   item: {
     borderTopColor: color.line,
@@ -895,7 +1004,7 @@ const s = StyleSheet.create({
     marginTop: 8,
     gap: 3,
   },
-  value: { fontSize: 17, fontWeight: "600", color: color.ink },
+  value: { fontSize: 17, fontFamily: "DMSans_600SemiBold", color: color.ink },
   tabs: {
     flexDirection: "row",
     paddingHorizontal: 12,
@@ -926,7 +1035,7 @@ const s = StyleSheet.create({
     textAlign: "center",
     color: color.muted,
     fontSize: 13,
-    fontWeight: "600",
+    fontFamily: "DMSans_600SemiBold",
   },
   selected: { color: color.accent },
   footer: { gap: 8, paddingBottom: 12 },

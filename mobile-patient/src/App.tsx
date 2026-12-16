@@ -1,9 +1,14 @@
+import { useFonts } from "expo-font";
+import { DMSans_400Regular } from "@expo-google-fonts/dm-sans/400Regular";
+import { DMSans_600SemiBold } from "@expo-google-fonts/dm-sans/600SemiBold";
+import { DMSans_700Bold } from "@expo-google-fonts/dm-sans/700Bold";
+import * as SplashScreen from "expo-splash-screen";
+import { clearInterruptedExports } from "./Documents";
 import { clearReminder } from "./VisitTools";
 import { Reveal } from "./Motion";
 import { color, layout, typography } from "./theme";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  ActivityIndicator,
   AppState,
   KeyboardAvoidingView,
   Platform,
@@ -25,7 +30,7 @@ import {
   patientOnboarding,
   type MobileIdentity,
 } from "@healos/shared";
-import { HealOSMark, Icon } from "./Artwork";
+import { HealOSMark, Icon, Hospital } from "./Artwork";
 import { Action, Field } from "./Form";
 import { Visits } from "./Visits";
 import { apiOrigin, AuthError, PatientSession } from "./session";
@@ -114,6 +119,11 @@ function PatientApp() {
   usePreventScreenCapture();
   const [session] = useState(() => new PatientSession(origin, vault));
   const [screen, setScreen] = useState<Screen>("login");
+  const [fontsLoaded, fontError] = useFonts({
+    DMSans_400Regular,
+    DMSans_600SemiBold,
+    DMSans_700Bold,
+  });
   const [starting, setStarting] = useState(true);
   const [covered, setCovered] = useState(
     AppState.currentState === "background",
@@ -178,6 +188,7 @@ function PatientApp() {
   useEffect(() => {
     lastAction.current = Date.now();
     let active = true;
+    clearInterruptedExports();
     savedSession()
       .then((saved) => {
         if (active && saved) go("locked");
@@ -397,6 +408,17 @@ function PatientApp() {
     }
   }
 
+  const ready = !starting && (fontsLoaded || Boolean(fontError));
+  useEffect(() => {
+    if (ready) SplashScreen.hide();
+  }, [ready]);
+  if (!ready)
+    return (
+      <View style={styles.launch}>
+        <HealOSMark />
+        <Text style={styles.launchName}>HealOS Patient</Text>
+      </View>
+    );
   if (screen === "ready") {
     return (
       <SafeAreaView
@@ -441,26 +463,37 @@ function PatientApp() {
               <Text style={styles.label}>Patient portal</Text>
             </View>
           </View>
-          {starting ? (
-            <ActivityIndicator color={color.accent} />
-          ) : (
+          {
             <Reveal style={styles.body} key={screen}>
               <View style={styles.authIntro}>
-                <View style={styles.authIcon}>
-                  <Icon
-                    name={
-                      screen === "help"
-                        ? "refresh"
-                        : screen === "locked"
-                          ? "shield"
-                          : "profile"
-                    }
-                    size={25}
-                  />
-                </View>
-                <Text accessibilityRole="header" style={styles.heading}>
-                  {heading}
-                </Text>
+                {screen === "login" ? (
+                  <View style={styles.row}>
+                    <Text style={styles.heading} accessibilityRole="header">
+                      {heading}
+                    </Text>
+                    <View style={{ width: 120, height: 62 }}>
+                      <Hospital />
+                    </View>
+                  </View>
+                ) : (
+                  <>
+                    <View style={styles.authIcon}>
+                      <Icon
+                        name={
+                          screen === "help"
+                            ? "refresh"
+                            : screen === "locked"
+                              ? "shield"
+                              : "profile"
+                        }
+                        size={25}
+                      />
+                    </View>
+                    <Text accessibilityRole="header" style={styles.heading}>
+                      {heading}
+                    </Text>
+                  </>
+                )}
                 <Text style={styles.description}>{description}</Text>
               </View>
               <View style={styles.fields} key={screen}>
@@ -624,7 +657,7 @@ function PatientApp() {
                 />
               )}
             </Reveal>
-          )}
+          }
         </ScrollView>
       </KeyboardAvoidingView>
       {covered && (
@@ -647,6 +680,14 @@ export function App() {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  launch: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: color.paper,
+    gap: 14,
+  },
+  launchName: { fontSize: 25, color: color.deep, fontWeight: "700" },
   screen: { flex: 1, backgroundColor: color.paper },
   cover: {
     ...StyleSheet.absoluteFill,
@@ -671,7 +712,7 @@ const styles = StyleSheet.create({
   },
   brand: {
     fontSize: 24,
-    fontWeight: "700",
+    fontFamily: "DMSans_700Bold",
     color: color.deep,
     letterSpacing: -0.6,
   },
@@ -713,7 +754,7 @@ const styles = StyleSheet.create({
     flexWrap: "wrap",
     gap: 6,
   },
-  bold: { fontWeight: "600", fontSize: 16, color: color.ink },
+  bold: { fontFamily: "DMSans_600SemiBold", fontSize: 16, color: color.ink },
   small: { fontSize: 14, lineHeight: 21, color: color.muted },
   error: { fontSize: 15, lineHeight: 22, color: color.danger, marginBottom: 4 },
   notice: {

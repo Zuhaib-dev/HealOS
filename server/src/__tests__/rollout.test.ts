@@ -408,3 +408,46 @@ it("allows only an active, owned mobile video visit and revokes its signaling wh
     await gateway.close();
   }
 });
+
+it("delivers mobile refresh hints only while the patient session is current", async () => {
+  const http = createServer();
+  const gateway = initSocketIO(http);
+  const { user } = await account();
+  const { token, refreshToken } = (await startSession(user))!;
+  await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
+  const client = io(
+    "http://127.0.0.1:" + (http.address() as AddressInfo).port,
+    {
+      autoConnect: false,
+      forceNew: true,
+      transports: ["websocket"],
+      auth: { patientUpdates: token },
+      reconnection: false,
+    },
+  );
+  try {
+    const connection = waitFor(client, "connect");
+    client.connect();
+    await connection;
+    expect(
+      gateway.sockets.adapter.rooms.get("patient")?.has(client.id!),
+    ).toBeFalsy();
+    const notice = waitFor(client, "patient:refresh");
+    getIO()
+      .to("user:" + user.id)
+      .emit("report_ready", { title: "private" });
+    expect(await notice).toBeUndefined();
+    await api
+      .post("/api/v1/auth/mobile/logout")
+      .send({ refreshToken })
+      .expect(204);
+    const disconnected = waitFor(client, "disconnect");
+    getIO()
+      .to("user:" + user.id)
+      .emit("report_ready");
+    await disconnected;
+  } finally {
+    client.disconnect();
+    await gateway.close();
+  }
+});

@@ -11,8 +11,8 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#076653",
-          "image": "./assets/icon.png",
+          "backgroundColor": "#F5F7F6",
+          "image": "./assets/patient-mark.png",
           "imageWidth": 130,
           "resizeMode": "contain"
         }
@@ -32,12 +32,17 @@
           "faceIDPermission": "Use Face ID to unlock your HealOS patient session."
         }
       ],
+      "./scripts/android-shortcuts.cjs",
       "expo-dev-client",
       "./scripts/launcher.cjs"
     ],
     "android": {
       "package": "com.healos.patient.dev",
       "versionCode": 2,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/patient-mark.png",
+        "backgroundColor": "#F5F7F6"
+      },
       "allowBackup": false,
       "permissions": [
         "android.permission.CAMERA",
@@ -61,6 +66,6 @@
         "NSMicrophoneUsageDescription": "Use your microphone during a HealOS video visit."
       }
     },
-    "icon": "./assets/icon.png"
+    "icon": "./assets/patient-icon.png"
   }
 }

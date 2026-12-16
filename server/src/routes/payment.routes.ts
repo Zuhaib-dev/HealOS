@@ -1,3 +1,4 @@
+import { envConfig } from "../config/env";
 import { Router } from "express";
 import {
   mobileAdvance,
@@ -10,7 +11,7 @@ import { verifyToken } from "../middleware/auth.middleware.js";
 
 import { z } from "zod";
 import { visitId } from "@healos/shared";
-import { mobileCheckoutEnabled as sandbox } from "../services/mobile-checkout-policy.js";
+import { mobileCheckoutEnabled } from "../services/mobile-checkout-policy.js";
 import { PatientProfile, UserRole } from "../models";
 import { careLimit } from "../middleware/rate-limit.js";
 import type { RequestHandler } from "express";
@@ -29,8 +30,8 @@ const eligible: RequestHandler = async (req, res, next) => {
   }
   next();
 };
-const onlySandbox: RequestHandler = (_req, res, next) => {
-  if (!sandbox()) {
+const requireCheckout: RequestHandler = (req, res, next) => {
+  if (!mobileCheckoutEnabled(req)) {
     res.sendStatus(403);
     return;
   }
@@ -40,14 +41,14 @@ router.get(
   "/mobile-advance",
   verifyToken,
   eligible,
-  onlySandbox,
+  requireCheckout,
   pendingMobileAdvance,
 );
 router.post(
   "/mobile-advance/order",
   verifyToken,
   eligible,
-  onlySandbox,
+  requireCheckout,
   careLimit("advance-order", 8),
   mobileAdvance(false),
 );
@@ -55,7 +56,7 @@ router.post(
   "/mobile-advance/verify",
   verifyToken,
   eligible,
-  onlySandbox,
+  requireCheckout,
   careLimit("advance-verify", 10),
   mobileAdvance(true),
 );
@@ -63,7 +64,7 @@ router.post(
   "/mobile-invoice/refunds",
   verifyToken,
   eligible,
-  onlySandbox,
+  requireCheckout,
   careLimit("refund-status", 6),
   mobileRefundStatus,
 );
@@ -84,14 +85,21 @@ const validate =
     }
     next();
   };
-router.get("/mobile-invoice", verifyToken, eligible, (_req, res) => {
-  res.json({ success: true, available: sandbox() });
+router.get("/mobile-invoice", verifyToken, eligible, (req, res) => {
+  const available = mobileCheckoutEnabled(req);
+  res.json({
+    success: true,
+    available,
+    ...(available && envConfig.MOBILE_CHECKOUT === "live"
+      ? { mode: "live" }
+      : {}),
+  });
 });
 router.post(
   "/mobile-invoice/order",
   verifyToken,
   eligible,
-  onlySandbox,
+  requireCheckout,
   validate(invoice),
   careLimit("invoice-order", 6),
   createRazorpayOrder,
@@ -100,7 +108,7 @@ router.post(
   "/mobile-invoice/verify",
   verifyToken,
   eligible,
-  onlySandbox,
+  requireCheckout,
   validate(verification),
   careLimit("invoice-verify", 10),
   verifyPayment,

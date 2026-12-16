@@ -43,17 +43,13 @@ Register synthetic accounts for that database. Open **Token queue** in the recep
 
 The phone needs a trusted HTTPS address for the **web** portal and another for the Express API. Set `EXPO_PUBLIC_PORTAL_ORIGIN` in the mobile environment and rebuild the bundled APK or restart Metro. Configure `NEXT_PUBLIC_API_URL` for the web client to use that Express API with `/api/v1`. For local development, set Express `DEV_WEB_ORIGIN` to the single trusted HTTPS web origin so browser API requests can pass CORS.
 
-- **Book a visit** opens the web booking form for online checkout and video booking. Use Razorpay test credentials for acceptance.
-- **Records → Bills** opens web billing for a balance due.
-- **Visit details** opens the web appointments page for a confirmed video visit. Sign in there separately and select **Join call**.
+The installed app supports Razorpay checkout in **Book a visit** and **Records → Bills**. A compatible server must offer a booking advance or a payable invoice. Native video uses the confirmed visit’s join action. The app offers web links when a native feature is unavailable. Expo Go lacks the native checkout and video modules.
 
-After a browser action, reopen or refresh the mobile screen. Run checkout and a two-person video call on physical devices before marking those journeys verified.
+## Test native checkout
 
-## Test native invoice checkout
+Use a local Android build with a development Express server. Set `MOBILE_CHECKOUT=sandbox` with a matching Razorpay test key ID and secret on the server. Use synthetic patients, test invoices and provider test details. Verify the amount before paying. Interrupt checkout before and after payment and reopen the invoice or pending advance. Confirm reconciliation credits a captured payment only once.
 
-Use a Phase Two APK and a development Express instance with `MOBILE_CHECKOUT=sandbox`, a Razorpay test key ID, and its matching server-side secret. Keep the secret in the server environment. The mobile endpoint is disabled by default and unavailable in production. It accepts only invoices of the verified, onboarded patient using that session.
-
-Open **Records → Bills**, choose an unpaid invoice, then select **Pay invoice in test mode**. Complete checkout with Razorpay test payment details and confirm that the balance changes after Express verifies the capture. Repeat after cancelling checkout and after closing the app before verification. Reopen the same invoice to let Express reconcile a captured payment before presenting checkout again. Use synthetic accounts and invoices for this test.
+To enable real checkout later, deploy the matching Express code before distributing the new app. The production server needs `MOBILE_CHECKOUT=live`, `RAZORPAY_KEY_ID` beginning with `rzp_live_` and its matching `RAZORPAY_KEY_SECRET`. Changing merchant keys also affects web payments. Keep secrets on Express. Leave checkout off until provider testing is complete. The server withholds live checkout from older app versions.
 
 ## Test an in-app video visit
 
@@ -82,13 +78,13 @@ Install the combined **HealOS Patient** APK and leave Tailscale on. The test bui
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Account and privacy  | Sign in, background the app, return, sign out, then sign in as a different test patient. Confirm the first account’s visits, drafts and previews disappear.                                                                                                                     |
 | Booking and checkout | Book a pay-at-clinic visit. Then reserve a video or clinic visit with an advance. Check the existing reservation after closing checkout. Complete a Razorpay test payment and confirm that the appointment appears once and the remaining balance reflects the advance.         |
-| Bills and refunds    | Pay the synthetic invoice in test mode. Reopen it on mobile and web and compare the balance and payment history. **Check test refund status** reads refunds recorded by Razorpay for recent payments. Reception handles initiation.                                             |
+| Bills and refunds    | Pay the synthetic invoice in test mode. Reopen it on mobile and web and compare the balance and payment history. **Check refund status** reads refunds recorded by Razorpay for recent payments. Reception handles initiation.                                                  |
 | Video                | Join the synthetic confirmed visit from the phone and **Start video** from the assigned doctor's web consultation. Test both directions, mute, camera off, leaving and rejoining. Keep the first call on the same Wi-Fi.                                                        |
 | Messaging            | Open the confirmed visit’s thread. Send a text, attach a verified report, and attach a synthetic JPEG or PNG under 3 MB on Android. Open both attachments from the doctor’s thread. Send a reply from web and check the mobile **New reply** indicator and open-thread refresh. |
 | Records              | Open the two-page report, change pages and enlarge a page. The local API needs Poppler on its PATH. Open a prescription when one has been published for the patient.                                                                                                            |
 | Visit changes        | Request a change to an upcoming pay-at-clinic visit, then approve it from reception on a replica-set database. Refresh mobile to verify the result.                                                                                                                             |
 
-Raw uploads in this build are JPEG or PNG attachments for existing visit conversations. The API checks the selected file, creates a smaller JPEG without the source metadata and encrypts it in the conversation. Files from the system picker are read without making a HealOS cache copy. Verified report attachments refer to existing records. The original PDF stays in Records.
+Visit conversations accept JPEG or PNG attachments. The API checks the selected file, creates a smaller JPEG without the source metadata and encrypts it in the conversation. Files from the system picker are read without making a HealOS cache copy. Verified report attachments refer to existing records. The original PDF stays in Records.
 
 Optional remote notification testing requires an Expo project with Android FCM and iOS APNs configured. Set `EXPO_PUBLIC_EXPO_PROJECT_ID` for a locally built app when EAS does not supply a project ID. Start Express with `MOBILE_PUSH=on`, then opt in under **Messages**. Send a doctor reply or publish a synthetic report and verify the phone receives a generic alert. Matching signing and platform credentials and a native build are required.
 
@@ -97,5 +93,7 @@ This Android APK uses development signing and test payments. Live merchant check
 ## Test the redesigned interface
 
 Install the redesigned APK as an update and use the same development server and test accounts from the acceptance pass. Open Profile from the person icon on the home header. **App feedback → Confirmation sounds** enables the short sound for verified booking, payment and profile actions. Sound starts off. Check the switch with the phone in silent mode, then test haptics, reduced motion, large system text and Android Back. In a video visit, check that the microphone, camera and leave controls still behave as expected.
+
+Use synthetic records to compare the web and app profile after editing. Try simultaneous edits to verify conflict handling. Upload a two-page PDF, search by title and compare previews. Try a malformed file, a file over 5 MB and a second account. Check print, share, cancellation, the Android launcher shortcuts and foreground refresh after publishing a result. Verify AI cancellation sends no request. Review the disclosure before sending synthetic examples.
 
 The layout preview uses synthetic records in React Native Web. Camera, audio routing, touch feedback and idle background handling still need physical-device checks. The APK uses development signing and the same sandbox features as the earlier acceptance build.

@@ -28,6 +28,7 @@ export function MessageVisits({
   const [visits, setVisits] = useState<Visits>();
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  useEffect(() => session.onUpdate(() => setAttempt((n) => n + 1)), [session]);
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
@@ -117,9 +118,9 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     backgroundColor: color.pale,
   },
-  unread: { color: color.accent, fontSize: 13, fontWeight: "700" },
+  unread: { color: color.accent, fontSize: 13, fontFamily: "DMSans_700Bold" },
   title: typography.title,
-  name: { fontSize: 18, fontWeight: "600", color: color.ink },
+  name: { fontSize: 18, fontFamily: "DMSans_600SemiBold", color: color.ink },
   body: { fontSize: 15, lineHeight: 22, color: color.muted },
   card: {
     backgroundColor: color.surface,

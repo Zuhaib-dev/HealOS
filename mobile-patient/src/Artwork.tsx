@@ -1,3 +1,11 @@
+import uploadIcon from "lucide-react-native/icons/upload";
+import downloadIcon from "lucide-react-native/icons/download";
+import editIcon from "lucide-react-native/icons/pencil-line";
+import vitalsIcon from "lucide-react-native/icons/heart-pulse";
+import aiIcon from "lucide-react-native/icons/sparkles";
+import infoIcon from "lucide-react-native/icons/info";
+import labIcon from "lucide-react-native/icons/flask-conical";
+import printIcon from "lucide-react-native/icons/printer";
 import messagesIcon from "lucide-react-native/icons/messages-square";
 import bookIcon from "lucide-react-native/icons/calendar-plus";
 import profileIcon from "lucide-react-native/icons/circle-user-round";
@@ -32,33 +40,27 @@ import signOutIcon from "lucide-react-native/icons/log-out";
 import { color } from "./theme";
 import Svg, { Circle, G, Path } from "react-native-svg";
 
-// Static native counterpart of the patient portal's aperture and ECG mark.
 export function HealOSMark() {
   return (
-    <Svg
-      width={40}
-      height={40}
-      viewBox="0 0 48 48"
-      fill="none"
-      accessible={false}
-    >
-      <Circle
-        cx="24"
-        cy="24"
-        r="19.5"
-        stroke={color.focus}
-        strokeDasharray="2 3.1"
-      />
-      <Circle cx="24" cy="24" r="15" stroke={color.accent} strokeWidth="1.5" />
+    <Svg width={42} height={42} viewBox="0 0 48 48" accessible={false}>
       <Path
-        d="M9 24h5.5l2.5-6.5 3 13 3.2-9.5 2.3 3H39"
+        d="M16 2H32Q46 2 46 16V32Q46 46 32 46H16Q2 46 2 32V16Q2 2 16 2"
+        fill={color.deep}
+      />
+      <Path
+        d="M24 39C20 35 8 27 8 19C8 10 19 8 24 15C29 8 40 10 40 19C40 27 28 35 24 39"
+        fill={color.mint}
+      />
+      <Path
+        d="M8 24H17L20 18L24 29L28 21L30 24H40"
         stroke={color.deep}
-        strokeWidth="2"
+        fill="none"
+        strokeLinejoin="round"
+        strokeWidth={2.6}
       />
     </Svg>
   );
 }
-
 export function Hospital() {
   return (
     <Svg
@@ -107,7 +109,46 @@ export function Hospital() {
   );
 }
 
+export function RecordFolder() {
+  return (
+    <Svg width={148} height={90} viewBox="0 0 148 90" accessible={false}>
+      <Circle cx={101} cy={33} r={29} fill={color.gold} />
+      <G
+        stroke={color.accent}
+        strokeWidth={1.6}
+        strokeLinejoin="round"
+        strokeLinecap="round"
+      >
+        <Path d="M12 78h124m-83 6h42" />
+        <Path
+          d="M28 78 21 27q-1-6 5-6h29l10 8h49q6 0 5 6l-4 43Z"
+          fill={color.mint}
+        />
+        <Path d="M45 61V13q0-4 4-4h40l12 12v40Z" fill={color.surface} />
+        <Path d="M89 9v12h12M54 30h25M54 36h16" fill="none" />
+        <Path
+          d="M28 78 37 47q1-4 5-4h82q5 0 3 5l-9 26q-1 4-5 4Z"
+          fill={color.accent}
+        />
+        <Path
+          d="M62 61h10l4-8 4 15 5-11 3 4h9"
+          fill="none"
+          stroke={color.mint}
+          strokeWidth={2.6}
+        />
+      </G>
+    </Svg>
+  );
+}
 const icons = {
+  upload: uploadIcon,
+  download: downloadIcon,
+  edit: editIcon,
+  vitals: vitalsIcon,
+  ai: aiIcon,
+  info: infoIcon,
+  lab: labIcon,
+  print: printIcon,
   messages: messagesIcon,
   book: bookIcon,
   profile: profileIcon,

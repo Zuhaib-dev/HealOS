@@ -12,7 +12,7 @@ import { canAccessDiagnosticReport } from "../utils/report-access.js";
 
 // Optional integrations must not block the API or authentication at startup.
 let ai: GoogleGenAI | undefined;
-function getAI() {
+export function getAI() {
   if (!process.env.GEMINI_API_KEY)
     throw new AppError("AI service is unavailable", 503);
   return (ai ??= new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY }));
@@ -65,7 +65,9 @@ async function getReportContent(
         },
         { $or: reportCandidates },
       ],
-    }).select("+localFileName fileUrl fileName patient order uploadedBy state");
+    }).select(
+      "+localFileName fileUrl fileName patient order uploadedBy state contentType",
+    );
     if (report) {
       resolvedReportId = String(report._id);
       isPatientOwnedReleasedReport = report.state === "verified";
@@ -94,7 +96,7 @@ async function getReportContent(
   }
   if (resolvedReportId && !report) {
     report = await DiagnosticReport.findById(resolvedReportId).select(
-      "+localFileName fileUrl fileName patient order uploadedBy state",
+      "+localFileName fileUrl fileName patient order uploadedBy state contentType",
     );
   }
   if (report) {
@@ -115,6 +117,16 @@ async function getReportContent(
       report.state !== "verified"
     )
       throw new AppError("This report has not been released", 403);
+    if (report.contentType) {
+      const stored = await DiagnosticReport.findOne({
+        _id: report._id,
+        state: "verified",
+        patient: report.patient,
+      }).select("+privateContent");
+      if (!stored?.privateContent)
+        throw new AppError("Report file is unavailable", 404);
+      return { buffer: stored.privateContent, mimeType: report.contentType };
+    }
     if (report.localFileName) {
       const safeName = path.basename(report.localFileName);
       const reportPath = path.resolve(

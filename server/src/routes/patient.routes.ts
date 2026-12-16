@@ -15,6 +15,15 @@ import { UserRole } from "../models/user.model.js";
 import { upload } from "../controllers/radiology.controller.js";
 
 import { readLibrary } from "../controllers/patient-library.controller.js";
+import {
+  chartAccess,
+  dailyDoses,
+  chart,
+  overview,
+  chartAI,
+  intake,
+  uploadRecord,
+} from "../controllers/mobile-chart.controller";
 const router = Router();
 
 router.use((_req, res, next) => {
@@ -24,7 +33,32 @@ router.use((_req, res, next) => {
 router.use(verifyToken);
 router.use(requireRole([UserRole.PATIENT]));
 
+router.use("/mobile-chart", chartAccess);
+router
+  .route("/mobile-chart/doses/:id")
+  .get(dailyDoses)
+  .put(careLimit("dose", 30), dailyDoses);
+router.route("/mobile-chart").get(chart).put(chart);
+router.get("/mobile-chart/overview", overview);
+router.post("/mobile-chart/ai", careLimit("chart-ai", 5), chartAI);
+router.post(
+  "/mobile-chart/upload",
+  careLimit("chart-files", 6),
+  intake,
+  uploadRecord,
+);
+router.get(
+  "/library/reports/:id/file",
+  careLimit("chart-download", 12),
+  readLibrary("file"),
+);
 router.route("/mobile-profile").get(mobileProfile).put(mobileProfile);
+router.post(
+  "/library/:kind/search",
+  chartAccess,
+  careLimit("report-search", 30),
+  readLibrary("list"),
+);
 router.get("/library/:kind", readLibrary("list"));
 router.get("/library/:kind/:id", readLibrary("detail"));
 router.get(

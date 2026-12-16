@@ -7,7 +7,18 @@ import {
   messageVisits,
   checkoutAvailability,
   checkoutCallback,
-  sandboxOrder,
+  nativeOrder,
+  doseList,
+  doseChange,
+  chartChange,
+  chartResponse,
+  healthOverview,
+  aiQuestion,
+  aiAnswer,
+  reportFile,
+  reportUpload,
+  reportSaved,
+  type AIQuestion,
   messageInput,
   visitThread,
   notificationSettings,
@@ -24,6 +35,7 @@ import {
   libraryPage,
   libraryDetail,
   libraryQuery,
+  reportSearch,
   libraryPreview,
   type LibraryKind,
   visitPageResponse,
@@ -86,6 +98,67 @@ type Checkout = (details: {
   currency: "INR";
 }) => Promise<unknown>;
 export class PatientSession {
+  private readonly subscribers = new Set<() => void>();
+  onUpdate(callback: () => void) {
+    this.subscribers.add(callback);
+    return () => {
+      this.subscribers.delete(callback);
+    };
+  }
+  watchUpdates() {
+    if (!this.origin?.startsWith("https://")) return;
+    const origin = this.origin;
+    const generation = this.generation;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let disconnect: (() => void) | undefined;
+    let queued: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
+      if (!stopped) timer = setTimeout(connect, 15000);
+    };
+    const connect = async () => {
+      try {
+        const { io } = await import("socket.io-client");
+        if (stopped || this.generation !== generation) return;
+        if (Date.now() >= this.validUntil) await this.renew();
+        if (stopped || this.generation !== generation || !this.account) return;
+        const socket = io(origin, {
+          auth: { patientUpdates: this.account.token },
+          transports: ["websocket"],
+          forceNew: true,
+          reconnection: false,
+          timeout: 10000,
+        });
+        disconnect = () => {
+          socket.removeAllListeners();
+          socket.disconnect();
+        };
+        socket.on("patient:refresh", () => {
+          if (!queued)
+            queued = setTimeout(() => {
+              queued = undefined;
+              if (!stopped && this.generation === generation)
+                for (const notify of this.subscribers) notify();
+            }, 400);
+        });
+        const retry = () => {
+          disconnect?.();
+          schedule();
+        };
+        socket.once("connect_error", retry);
+        socket.once("disconnect", retry);
+      } catch {
+        schedule();
+      }
+    };
+    void connect();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      clearTimeout(queued);
+      disconnect?.();
+    };
+  }
   private nativeCheckoutOpen = false;
 
   private pickerOpen = false;
@@ -146,7 +219,11 @@ export class PatientSession {
       typeof FormData !== "undefined" && body instanceof FormData;
     const timeout = setTimeout(
       () => controller.abort(),
-      multipart ? 30_000 : 15_000,
+      path.endsWith("/ai")
+        ? 45000
+        : multipart || path.endsWith("/file")
+          ? 30_000
+          : 15_000,
     );
     try {
       const response = await fetch(this.origin + API_PREFIX + path, {
@@ -156,6 +233,8 @@ export class PatientSession {
         redirect: "error",
         headers: {
           Accept: "application/json",
+          "X-HealOS-Checkout": "2",
+          "X-HealOS-Records": "2",
           ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
           ...(body && !multipart ? { "Content-Type": "application/json" } : {}),
           ...(token ? { Authorization: "Bearer " + token } : {}),
@@ -370,17 +449,31 @@ export class PatientSession {
     if (!parsed.success || parsed.data.id !== id) throw new AuthError(502);
     return parsed.data;
   }
-  async records(kind: LibraryKind, cursor?: string, signal?: AbortSignal) {
+  async records(
+    kind: LibraryKind,
+    cursor?: string,
+    signal?: AbortSignal,
+    title?: string,
+  ) {
     if (
       !libraryKind.safeParse(kind).success ||
       !libraryQuery.safeParse({ cursor }).success
     )
       throw new AuthError(400);
+    if (title && kind !== "reports") throw new AuthError(400);
     const result = libraryPage.safeParse(
-      await this.read(
-        "/patient/library/" + kind + (cursor ? "?cursor=" + cursor : ""),
-        signal,
-      ),
+      title
+        ? await this.write(
+            "/patient/library/reports/search",
+            reportSearch.parse({ title, cursor }),
+            "POST",
+            undefined,
+            signal,
+          )
+        : await this.read(
+            "/patient/library/" + kind + (cursor ? "?cursor=" + cursor : ""),
+            signal,
+          ),
     );
     if (
       !result.success ||
@@ -458,7 +551,7 @@ export class PatientSession {
       const message = messageInput.parse(rest);
       if (
         message.reportId ||
-        !photo.uri.startsWith("content://") ||
+        !/^content:\/\/|^file:\/\//.test(photo.uri) ||
         !["image/jpeg", "image/png"].includes(photo.type)
       )
         throw new AuthError(400);
@@ -499,11 +592,15 @@ export class PatientSession {
         : await this.write(path, pushInput.parse({ token }), "PUT"),
     );
   }
-  async invoiceCheckoutAvailable(signal?: AbortSignal) {
-    if (!this.origin?.startsWith("https://")) return false;
-    return checkoutAvailability.parse(
+  async checkoutMode(signal?: AbortSignal) {
+    if (!this.origin?.startsWith("https://")) return null;
+    const info = checkoutAvailability.parse(
       await this.read("/payment/mobile-invoice", signal),
-    ).available;
+    );
+    return info.available ? (info.mode ?? ("sandbox" as const)) : null;
+  }
+  async invoiceCheckoutAvailable(signal?: AbortSignal) {
+    return Boolean(await this.checkoutMode(signal));
   }
 
   async refundStatus(id: string) {
@@ -537,7 +634,8 @@ export class PatientSession {
     open?: Checkout,
   ) {
     const generation = this.generation;
-    if (!(await this.invoiceCheckoutAvailable())) throw new AuthError(403);
+    const mode = await this.checkoutMode();
+    if (!mode) throw new AuthError(403);
     this.ensureCurrent(generation);
     const targetId = visitId.parse(id);
     const target =
@@ -545,7 +643,7 @@ export class PatientSession {
         ? { invoiceId: targetId }
         : { appointmentId: targetId };
     const path = "/payment/mobile-" + kind;
-    const result = sandboxOrder.parse(
+    const result = nativeOrder.parse(
       await this.write(
         path + "/order",
         {
@@ -560,6 +658,7 @@ export class PatientSession {
     if (
       !result.order ||
       !result.keyId ||
+      !result.keyId.startsWith(mode === "live" ? "rzp_live_" : "rzp_test_") ||
       result.order.amount !== expectedAmount
     )
       throw new AuthError(409);
@@ -652,12 +751,13 @@ export class PatientSession {
     body: unknown,
     method: string,
     key?: string,
+    signal?: AbortSignal,
   ) {
     const generation = this.generation;
     if (Date.now() >= this.validUntil) await this.renew();
     this.ensureCurrent(generation);
     if (!this.account) throw new AuthError(401);
-    return this.request(path, body, this.account.token, method, undefined, key);
+    return this.request(path, body, this.account.token, method, signal, key);
   }
   async book(details: BookingInput, key: string) {
     return bookingReceipt.parse(
@@ -668,6 +768,69 @@ export class PatientSession {
         bookingKey.parse(key),
       ),
     ).appointment;
+  }
+  async doses(
+    id: string,
+    update?: { date: string; medicine: string; taken: boolean },
+    signal?: AbortSignal,
+  ) {
+    const path = "/patient/mobile-chart/doses/" + visitId.parse(id);
+    const response = update
+      ? await this.write(
+          path,
+          doseChange.parse({ ...update, prescription: id }),
+          "PUT",
+        )
+      : await this.read(path, signal);
+    return doseList.parse(response);
+  }
+  async chart(signal?: AbortSignal) {
+    return chartResponse.parse(await this.read("/patient/mobile-chart", signal))
+      .profile;
+  }
+  async changeChart(value: unknown) {
+    return chartResponse.parse(
+      await this.write(
+        "/patient/mobile-chart",
+        chartChange.parse(value),
+        "PUT",
+      ),
+    ).profile;
+  }
+  async overview(signal?: AbortSignal) {
+    return healthOverview.parse(
+      await this.read("/patient/mobile-chart/overview", signal),
+    );
+  }
+  async ask(input: AIQuestion) {
+    return aiAnswer.parse(
+      await this.write(
+        "/patient/mobile-chart/ai",
+        aiQuestion.parse(input),
+        "POST",
+      ),
+    ).text;
+  }
+  async upload(title: string, file: { uri: string; type: string }) {
+    const body = new FormData();
+    body.append("title", reportUpload.parse({ title }).title);
+    body.append("file", {
+      ...file,
+      name: "report." + file.type.split("/")[1],
+    } as unknown as Blob);
+    return reportSaved.parse(
+      await this.write("/patient/mobile-chart/upload", body, "POST"),
+    ).id;
+  }
+  async original(id: string, signal?: AbortSignal) {
+    const file = reportFile.parse(
+      await this.read(
+        "/patient/library/reports/" + visitId.parse(id) + "/file",
+        signal,
+      ),
+    );
+    if (file.id !== id) throw new AuthError(502);
+    return file;
   }
   async profile(signal?: AbortSignal) {
     return profileResponse.parse(

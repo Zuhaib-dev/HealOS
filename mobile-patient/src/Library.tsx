@@ -1,5 +1,7 @@
+import { Assistant } from "./HealthOverview";
+import { Upload, Original, PrintDocument } from "./Documents";
 import { Reveal } from "./Motion";
-import { Icon } from "./Artwork";
+import { Icon, RecordFolder } from "./Artwork";
 import { feedback } from "./feedback";
 import { color, patientLayout, layout, typography } from "./theme";
 import { useEffect, useState } from "react";
@@ -21,24 +23,23 @@ import {
   type LibraryDetail,
 } from "@healos/shared";
 import { InvoiceCheckout } from "./InvoiceCheckout";
-import { PortalAction } from "./VisitTools";
+
 import { AuthError, type PatientSession } from "./session";
 import { clinicDate } from "./visit-display";
-import { Action } from "./Form";
+import { Action, Field as Input } from "./Form";
 
 const labels = {
-  consultations: "Consultations",
-  medications: "Medications",
-  reports: "Reports",
+  consultations: "Visit notes",
+  medications: "Medicines",
+  reports: "Results",
   bills: "Bills",
 };
 const hints = {
-  consultations:
-    "Completed consultations only. Dates show when the record was created.",
+  consultations: "Notes and prescriptions from completed consultations.",
   medications:
     "Prescription history only. Past prescriptions may no longer apply. Confirm current medicines with your clinician.",
-  reports: "Verified reports only. Open a report to see available results.",
-  bills: "Read-only invoices. Check the web portal for payment options.",
+  reports: "Released results and documents you’ve added.",
+  bills: "Open an invoice to review charges, payments and the balance due.",
 };
 const rupees = (amount: number) => "₹" + (amount / 100).toFixed(2);
 type Props = {
@@ -55,11 +56,17 @@ export function Library(props: Props) {
   return <Category key={props.kind} {...props} />;
 }
 function Category(props: Props) {
+  const [title, filter] = useState("");
   const [pages, setPages] = useState<string[]>([]);
   return (
     <Reader
       {...props}
-      key={props.id ?? "page-" + pages.length}
+      key={props.id ?? "page-" + pages.length + title}
+      title={title}
+      search={(value) => {
+        filter(value);
+        setPages([]);
+      }}
       cursor={pages.at(-1)}
       page={pages.length + 1}
       previous={() => setPages(pages.slice(0, -1))}
@@ -79,15 +86,27 @@ function Reader({
   page,
   previous,
   next,
+  title,
+  search,
 }: Props & {
+  title: string;
+  search: (value: string) => void;
   cursor?: string;
   page: number;
   previous: () => void;
   next: (c: string) => void;
 }) {
+  const [term, setTerm] = useState(title);
   const [data, setData] = useState<Page | LibraryDetail>();
   const [error, setError] = useState(false);
   const [attempt, retry] = useState(0);
+  useEffect(
+    () =>
+      session.onUpdate(() => {
+        if (!id && page === 1) retry((n) => n + 1);
+      }),
+    [session, id, page],
+  );
   const refresh = () => {
     setData(undefined);
     setError(false);
@@ -98,10 +117,13 @@ function Reader({
     const { signal } = controller;
     const request = id
       ? session.record(kind, id, signal)
-      : session.records(kind, cursor, signal);
+      : session.records(kind, cursor, signal, title);
     request
       .then((value) => {
-        if (!signal.aborted) setData(value);
+        if (!signal.aborted) {
+          setError(false);
+          setData(value);
+        }
       })
       .catch((e) => {
         if (signal.aborted) return;
@@ -109,7 +131,7 @@ function Reader({
         else setError(true);
       });
     return () => controller.abort();
-  }, [session, expire, id, kind, cursor, attempt]);
+  }, [session, expire, id, kind, cursor, attempt, title]);
 
   const { width, fontScale } = useWindowDimensions();
   const { stackFilters } = patientLayout(width, fontScale);
@@ -143,12 +165,67 @@ function Reader({
           ))}
         </View>
       )}
+      {data && !("date" in data) && kind === "bills" && data.billing && (
+        <View style={s.card}>
+          <Text style={typography.eyebrow}>TOTAL OUTSTANDING</Text>
+          <Text style={typography.amount}>
+            {rupees(data.billing.outstanding)}
+          </Text>
+          <Text style={typography.caption}>
+            {data.billing.dueCount === 1
+              ? "1 open invoice"
+              : data.billing.dueCount + " open invoices"}
+          </Text>
+          <View style={s.rule} />
+          <View style={s.wrap}>
+            <View style={s.metric}>
+              <Text style={typography.caption}>Insurance</Text>
+              <Text style={typography.label}>
+                {rupees(data.billing.insured)}
+              </Text>
+            </View>
+            <View style={s.metric}>
+              <Text style={typography.caption}>Paid this year</Text>
+              <Text style={typography.label}>
+                {rupees(data.billing.paidThisYear)}
+              </Text>
+            </View>
+          </View>
+        </View>
+      )}
       <Text style={s.note}>{hints[kind]}</Text>
+      {!id && kind === "reports" && (
+        <>
+          <Input
+            label="Find a report"
+            value={term}
+            maxLength={80}
+            returnKeyType="search"
+            placeholder="Title, test or finding"
+            onChangeText={setTerm}
+            onSubmitEditing={() => search(term.trim())}
+          />
+          {term.trim() !== title && (
+            <Action
+              label="Search reports"
+              secondary
+              onPress={() => search(term.trim())}
+            />
+          )}
+          {title !== "" && (
+            <Action label="Clear search" secondary onPress={() => search("")} />
+          )}
+          <Upload session={session} open={open} />
+        </>
+      )}
     </Reveal>
   );
   if (!data)
     return (
-      <ScrollView contentContainerStyle={s.page}>
+      <ScrollView
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={s.page}
+      >
         {header}
         {error ? (
           <View style={s.stack}>
@@ -190,6 +267,7 @@ function Reader({
   return (
     <FlatList
       contentContainerStyle={s.page}
+      keyboardShouldPersistTaps="handled"
       data={data.items}
       keyExtractor={(row) => row.id}
       initialNumToRender={6}
@@ -200,9 +278,11 @@ function Reader({
       ListHeaderComponent={header}
       ListEmptyComponent={
         <View style={s.empty}>
-          <Icon name={kind} size={30} />
+          <RecordFolder />
           <Text accessibilityRole="header" style={s.title}>
-            No {labels[kind].toLowerCase()} yet
+            {title
+              ? "No matching reports"
+              : "No " + labels[kind].toLowerCase() + " yet"}
           </Text>
         </View>
       }
@@ -255,59 +335,101 @@ function Details({
     case "consultations":
       return (
         <View style={s.card}>
+          <Field name="Clinician" value={r.clinician} />
+          <Field name="Reason for visit" value={r.chiefComplaint} />
           <Field
             name="Diagnosis"
             value={r.diagnosis || "No diagnosis recorded"}
           />
           <Field name="Advice" value={r.advice} />
+          {!!r.tests?.length && (
+            <Text style={typography.section}>Tests ordered</Text>
+          )}
+          {r.tests?.map((t, i) => (
+            <Field
+              key={i}
+              name={t.name}
+              value={[t.type, t.notes].filter(Boolean).join(" · ") || "Ordered"}
+            />
+          ))}
+          {!!r.medicines?.length && (
+            <Text style={typography.section}>Prescription</Text>
+          )}
+          {r.medicines?.map((m, i) => (
+            <Field
+              key={i}
+              name={m.name}
+              value={[
+                m.dosage,
+                m.route,
+                m.frequency,
+                m.duration,
+                m.instructions,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            />
+          ))}
           {r.followUp && (
             <Field
               name="Recorded follow-up date"
               value={clinicDate(r.followUp)}
             />
           )}
+          <PrintDocument session={access.session} record={r} />
         </View>
       );
     case "medications":
-      return (
-        <>
-          {r.medicines.map((m, i) => (
-            <View key={i} style={s.card}>
-              <Text style={s.title}>{m.name}</Text>
-              <Field name="Dosage" value={m.dosage} />
-              <Field name="Route" value={m.route} />
-              <Field name="Frequency" value={m.frequency} />
-              <Field name="Duration" value={m.duration} />
-              <Field name="Instructions" value={m.instructions} />
-            </View>
-          ))}
-        </>
-      );
+      return <Prescription session={access.session} prescription={r} />;
     case "reports":
       return (
         <>
           <View style={s.card}>
             <Text style={s.title}>{r.title}</Text>
+            {r.uploaded && (
+              <Text style={s.note}>
+                Patient upload · supplied for reference
+              </Text>
+            )}
             <Field name="Findings" value={r.findings} />
-            {r.results.map((v, i) => (
-              <Field
-                key={i}
-                name={v.analyteName}
-                value={[v.value, v.unit, v.flag?.replaceAll("_", " ")]
-                  .filter(Boolean)
-                  .join("  ")}
-              />
-            ))}
+            {r.results.map((v, i) => {
+              const flagged =
+                v.flag && v.flag !== "NORMAL" && v.flag !== "UNREVIEWED";
+              return (
+                <View key={i} style={s.result}>
+                  <Text style={typography.label}>{v.analyteName}</Text>
+                  <Text style={typography.amount}>
+                    {v.value} <Text style={typography.caption}>{v.unit}</Text>
+                  </Text>
+                  {(v.referenceLow != null || v.referenceHigh != null) && (
+                    <Text style={typography.caption}>
+                      Lab reference · {v.referenceLow ?? "—"} to{" "}
+                      {v.referenceHigh ?? "—"} {v.unit}
+                    </Text>
+                  )}
+                  {!!v.flag && (
+                    <Text style={[s.flag, flagged && s.flagged]}>
+                      {v.flag.replaceAll("_", " ")}
+                    </Text>
+                  )}
+                </View>
+              );
+            })}
             {!r.findings && !r.results.length && (
               <Text style={s.note}>No text results available.</Text>
             )}
           </View>
-          {r.preview ? (
-            <Preview {...access} id={r.id} />
-          ) : (
-            <Text style={s.note}>
-              No mobile preview. Check the web portal for the original.
-            </Text>
+          {r.preview && (
+            <>
+              <Preview {...access} id={r.id} />
+              <Original id={r.id} session={access.session} />
+            </>
+          )}
+          {(r.preview || r.findings || r.results.length > 0) && (
+            <Assistant
+              session={access.session}
+              input={{ kind: "report", reportId: r.id, consent: true }}
+            />
           )}
         </>
       );
@@ -352,6 +474,7 @@ function Details({
               ))}
             </>
           )}
+          <PrintDocument session={access.session} record={r} />
           {r.due > 0 && r.status !== "CANCELLED" && (
             <>
               <InvoiceCheckout
@@ -360,12 +483,98 @@ function Details({
                 due={r.due}
                 refresh={refresh}
               />
-              <PortalAction page="billing" />
             </>
           )}
         </View>
       );
   }
+}
+function Prescription({
+  session,
+  prescription,
+}: {
+  session: PatientSession;
+  prescription: Extract<LibraryDetail, { kind: "medications" }>;
+}) {
+  const [log, setLog] =
+    useState<Awaited<ReturnType<PatientSession["doses"]>>>();
+  const [working, setWorking] = useState("");
+  const [error, fail] = useState(false);
+  const [attempt, retry] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    void session
+      .doses(prescription.id, undefined, controller.signal)
+      .then((next) => {
+        if (!controller.signal.aborted) {
+          fail(false);
+          setLog(next);
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) fail(true);
+      });
+    return () => controller.abort();
+  }, [session, prescription.id, attempt]);
+  async function toggle(medicine: string) {
+    if (!log || working) return;
+    setWorking(medicine);
+    try {
+      const result = await session.doses(prescription.id, {
+        date: log.date,
+        medicine,
+        taken: !log.taken.includes(medicine),
+      });
+      setLog(result);
+      void feedback("select");
+    } catch {
+      fail(true);
+    } finally {
+      setWorking("");
+    }
+  }
+  return (
+    <>
+      {prescription.prescriber && (
+        <Text style={s.title}>Prescribed by {prescription.prescriber}</Text>
+      )}
+      {log && (
+        <Text style={s.note}>
+          Personal checklist · {clinicDate(log.date)} IST. Marks reset each day.
+        </Text>
+      )}
+      {error && (
+        <Action
+          label="Reload daily checklist"
+          secondary
+          onPress={() => retry((n) => n + 1)}
+        />
+      )}
+      {prescription.medicines.map((m, i) => {
+        const taken = m.id && log?.taken.includes(m.id);
+        return (
+          <View key={m.id ?? i} style={s.card}>
+            <Text style={s.title}>{m.name}</Text>
+            <Field name="Dosage" value={m.dosage} />
+            <Field name="Route" value={m.route} />
+            <Field name="Frequency" value={m.frequency} />
+            <Field name="Duration" value={m.duration} />
+            <Field name="Instructions" value={m.instructions} />
+            {m.id && log && !error && (
+              <Action
+                secondary={Boolean(taken)}
+                icon={taken ? "ok" : "medications"}
+                label={taken ? "Taken today · Undo" : "Mark as taken today"}
+                disabled={!!working}
+                busy={working === m.id}
+                onPress={() => void toggle(m.id!)}
+              />
+            )}
+          </View>
+        );
+      })}
+    </>
+  );
 }
 function RefundDetails({
   id,
@@ -393,7 +602,7 @@ function RefundDetails({
       <Action
         secondary
         busy={busy}
-        label="Check test refund status"
+        label="Check refund status"
         onPress={() => {
           setBusy(true);
           setMessage("");
@@ -492,7 +701,7 @@ function Preview({ session, expire, id }: Access & { id: string }) {
       {show &&
         (failed ? (
           <Text style={s.note}>
-            Preview unavailable. Check the web portal for the original.
+            Preview unavailable. Use Save or share original to open the file.
           </Text>
         ) : uri ? (
           <>
@@ -531,20 +740,41 @@ function Preview({ session, expire, id }: Access & { id: string }) {
   );
 }
 const s = StyleSheet.create({
+  metric: { flexGrow: 1, minWidth: 105, gap: 5 },
+  result: {
+    borderTopColor: color.line,
+    borderTopWidth: 1,
+    paddingVertical: 12,
+    gap: 5,
+  },
+  flag: {
+    ...typography.eyebrow,
+    alignSelf: "flex-start",
+    paddingVertical: 5,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+    backgroundColor: color.mint,
+  },
+  flagged: { color: color.danger, backgroundColor: color.dangerWash },
   page: { padding: layout.gutter, gap: 14, paddingBottom: 40 },
   stack: { gap: 14 },
   grow: { flex: 1, gap: 5 },
   wrap: { flexDirection: "row", gap: 8, flexWrap: "wrap" },
   heading: typography.title,
-  title: { fontSize: 17, fontWeight: "700", color: color.ink },
+  title: { fontSize: 17, fontFamily: "DMSans_700Bold", color: color.ink },
   label: {
     fontSize: 15,
     flexShrink: 1,
-    fontWeight: "600",
+    fontFamily: "DMSans_600SemiBold",
     color: color.accent,
   },
-  note: { fontSize: 15, lineHeight: 22, color: color.muted },
-  body: { fontSize: 17, lineHeight: 25, color: color.ink },
+  note: {
+    ...typography.caption,
+    fontSize: 15,
+    lineHeight: 22,
+    color: color.muted,
+  },
+  body: { ...typography.body, fontSize: 17, lineHeight: 25, color: color.ink },
   chip: {
     minHeight: layout.target,
     width: "48%",
@@ -590,7 +820,7 @@ const s = StyleSheet.create({
   },
   empty: {
     padding: 22,
-    alignItems: "flex-start",
+    alignItems: "center",
     gap: 12,
     borderRadius: layout.radius,
     backgroundColor: color.pale,

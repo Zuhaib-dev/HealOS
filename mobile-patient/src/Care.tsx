@@ -1,5 +1,5 @@
 import { InvoiceCheckout, canUseNativeCheckout } from "./InvoiceCheckout";
-import { FeedbackSettings } from "./FeedbackSettings";
+
 import { Reveal } from "./Motion";
 import { Icon } from "./Artwork";
 import { PortalAction } from "./VisitTools";
@@ -23,12 +23,7 @@ import {
   Text,
   View,
 } from "react-native";
-import {
-  patientOnboarding,
-  type Directory,
-  type EditableProfile,
-  type Offer,
-} from "@healos/shared";
+import { type Directory, type Offer } from "@healos/shared";
 import { AuthError, type PatientSession } from "./session";
 import { Action, Field } from "./Form";
 import { clinicDate, clinicTime } from "./visit-display";
@@ -98,6 +93,7 @@ export function BookVisit({
 }: Props & BookingNavigation & { open: (id: string) => void }) {
   const [directory, setDirectory] = useState<Directory>();
   const [query, search] = useState("");
+  const [specialty, filter] = useState("");
   const [limit, show] = useState(8);
   const [selected, select] = useState<Doctor>();
   const [attempt, retry] = useState(0);
@@ -130,18 +126,20 @@ export function BookVisit({
       />
     );
   const doctors =
-    directory?.doctors.filter((d) =>
-      (d.name + " " + d.specialization)
-        .toLowerCase()
-        .includes(query.trim().toLowerCase()),
+    directory?.doctors.filter(
+      (d) =>
+        (!specialty || d.specialization === specialty) &&
+        (d.name + " " + d.specialization)
+          .toLowerCase()
+          .includes(query.trim().toLowerCase()),
     ) ?? [];
   return (
     <Page title="Book a visit">
       <Text style={s.copy}>
-        Choose a doctor for an in-person appointment. Pay at the clinic.
+        Choose your doctor and date to see available visit and payment options.
       </Text>
       <PendingBooking session={session} open={open} />
-      <PortalAction page="book" />
+
       {failed ? (
         <>
           <ErrorText message="We couldn’t load available doctors." />
@@ -165,6 +163,52 @@ export function BookVisit({
               show(8);
             }}
           />
+          {directory.doctors.length > 1 && (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ gap: 8 }}
+            >
+              {[
+                "",
+                ...new Set(
+                  directory.doctors
+                    .map((d) => d.specialization)
+                    .filter(Boolean),
+                ),
+              ].map((item) => (
+                <Pressable
+                  key={item}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: item === specialty }}
+                  onPress={() => {
+                    filter(item);
+                    show(8);
+                    void feedback("select");
+                  }}
+                  style={{
+                    minHeight: 48,
+                    justifyContent: "center",
+                    backgroundColor:
+                      item === specialty ? color.accent : color.pale,
+                    borderRadius: 16,
+                    paddingHorizontal: 16,
+                  }}
+                >
+                  <Text
+                    style={[
+                      typography.label,
+                      {
+                        color: item === specialty ? color.surface : color.deep,
+                      },
+                    ]}
+                  >
+                    {item || "All specialties"}
+                  </Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          )}
           {!doctors.length && (
             <Text style={s.copy}>
               {query
@@ -385,8 +429,8 @@ function Schedule({
           {clinicDate(receipt.date)} · {clinicTime(receipt.timeSlot)} IST
         </Text>
         <Text style={s.copy}>
-          Booking is confirmed after the ₹{offer.advance} test advance is
-          captured. Reopen Book a visit to resume if you leave checkout.
+          Booking is confirmed after the ₹{offer.advance} advance is captured.
+          Reopen Book a visit to resume if you leave checkout.
         </Text>
         <InvoiceCheckout
           advance
@@ -517,16 +561,19 @@ function Schedule({
               <Action
                 secondary={mode !== "IN_PERSON"}
                 disabled={busy || uncertain}
-                label="Clinic visit · test advance"
+                label="Clinic visit · advance"
                 onPress={() => setMode("IN_PERSON")}
               />
               <Action
                 secondary={mode !== "TELECONSULT"}
                 disabled={busy || uncertain}
-                label="Video visit · test advance"
+                label="Video visit · advance"
                 onPress={() => setMode("TELECONSULT")}
               />
             </View>
+          )}
+          {(!offer.advance || !canUseNativeCheckout) && (
+            <PortalAction page="book" />
           )}
           <Field
             label="Reason for visit"
@@ -560,158 +607,6 @@ function Schedule({
   );
 }
 
-export function Profile({
-  session,
-  expire,
-  signOut,
-}: Props & { signOut: () => void }) {
-  const [profile, setProfile] = useState<EditableProfile>();
-  const [error, setError] = useState("");
-  const [saved, setSaved] = useState(false);
-  const [busy, setBusy] = useState(true);
-  const [stale, setStale] = useState(false);
-  const alive = useRef(true);
-  const [attempt, retry] = useState(0);
-  useEffect(() => {
-    alive.current = true;
-    const c = new AbortController();
-    session
-      .profile(c.signal)
-      .then((data) => {
-        if (c.signal.aborted) return;
-        setProfile(data);
-        setStale(false);
-        setSaved(false);
-      })
-      .catch((e) => {
-        if (c.signal.aborted) return;
-        if (expired(e)) expire();
-        else setError("Couldn’t load your profile.");
-      })
-      .finally(() => {
-        if (!c.signal.aborted) setBusy(false);
-      });
-    return () => {
-      alive.current = false;
-      c.abort();
-    };
-  }, [session, expire, attempt]);
-  async function save() {
-    if (!profile || busy) return;
-    const parsed = patientOnboarding.safeParse({
-      dob: profile.dob?.trim(),
-      emergencyPhone:
-        profile.emergencyPhone?.replace(/[\s()-]/g, "") || undefined,
-      emergencyContactName: profile.emergencyContactName?.trim() || undefined,
-    });
-    if (!parsed.success) {
-      setError("Check the date and enter both contact fields or clear both.");
-      return;
-    }
-    setBusy(true);
-    setError("");
-    try {
-      const result = await session.saveProfile({
-        ...parsed.data,
-        version: profile.version,
-      });
-      if (alive.current) {
-        setProfile(result);
-        setSaved(true);
-        void feedback("success", true);
-      }
-    } catch (e) {
-      if (!alive.current) return;
-      if (expired(e)) {
-        expire();
-        return;
-      }
-      setStale(true);
-      setError(
-        e instanceof AuthError && e.status === 409
-          ? "Your profile changed elsewhere. Reload before editing."
-          : "Couldn’t confirm the save. Reload to check your profile.",
-      );
-    } finally {
-      if (alive.current) setBusy(false);
-    }
-  }
-  const update = (key: keyof EditableProfile, value: string) => {
-    setSaved(false);
-    setProfile((prev) => (prev ? { ...prev, [key]: value } : prev));
-  };
-  return (
-    <Page title="My profile">
-      {profile ? (
-        <>
-          <Text style={s.copy}>Manage the details your care team sees.</Text>
-          <Field
-            label="Date of birth"
-            placeholder="YYYY-MM-DD"
-            value={profile.dob ?? ""}
-            maxLength={10}
-            editable={!busy && !stale}
-            onChangeText={(v) => update("dob", v)}
-          />
-          <Text style={s.name}>Emergency contact</Text>
-          <Text style={s.copy}>These details are optional.</Text>
-          <Field
-            label="Emergency contact name"
-            value={profile.emergencyContactName ?? ""}
-            autoCapitalize="words"
-            maxLength={100}
-            editable={!busy && !stale}
-            onChangeText={(v) => update("emergencyContactName", v)}
-          />
-          <Field
-            label="Emergency phone"
-            value={profile.emergencyPhone ?? ""}
-            keyboardType="phone-pad"
-            maxLength={24}
-            editable={!busy && !stale}
-            onChangeText={(v) => update("emergencyPhone", v)}
-          />
-        </>
-      ) : busy ? (
-        <Loading />
-      ) : null}
-      <ErrorText message={error} />
-      {saved && (
-        <Text accessibilityLiveRegion="polite" style={s.link}>
-          Profile saved.
-        </Text>
-      )}
-      {stale || !profile ? (
-        <Action
-          secondary
-          label="Reload profile"
-          disabled={busy}
-          onPress={() => {
-            setBusy(true);
-            setError("");
-            retry((n) => n + 1);
-          }}
-        />
-      ) : (
-        <Action
-          label="Save changes"
-          icon="ok"
-          busy={busy}
-          onPress={() => void save()}
-        />
-      )}
-      <FeedbackSettings />
-      <Action
-        secondary
-        tone="danger"
-        label="Sign out"
-        icon="signOut"
-        onPress={signOut}
-      />
-    </Page>
-  );
-}
-
 const s = StyleSheet.create({
   grow: { flex: 1, gap: 4 },
   avatar: {
@@ -735,12 +630,12 @@ const s = StyleSheet.create({
     borderColor: color.line,
   },
   weekday: { fontSize: 14, color: color.muted },
-  dayNumber: { color: color.ink, fontSize: 19, fontWeight: "700" },
+  dayNumber: { color: color.ink, fontSize: 19, fontFamily: "DMSans_700Bold" },
   daySelected: { color: color.surface },
   page: { padding: layout.gutter, paddingBottom: 42 },
   pageBody: { gap: 16 },
   heading: typography.title,
-  name: { fontSize: 19, fontWeight: "700", color: color.ink },
+  name: { fontSize: 19, fontFamily: "DMSans_700Bold", color: color.ink },
   copy: { fontSize: 16, lineHeight: 23, color: color.muted },
   card: {
     padding: 18,
@@ -750,7 +645,7 @@ const s = StyleSheet.create({
     backgroundColor: color.surface,
     gap: 6,
   },
-  link: { fontWeight: "600", fontSize: 15, color: color.accent },
+  link: { fontFamily: "DMSans_600SemiBold", fontSize: 15, color: color.accent },
   row: {
     flexDirection: "row",
     flexWrap: "wrap",
@@ -780,12 +675,12 @@ const s = StyleSheet.create({
     padding: 20,
     gap: 8,
   },
-  gold: { color: color.gold, fontWeight: "600", fontSize: 16 },
+  gold: { color: color.gold, fontFamily: "DMSans_600SemiBold", fontSize: 16 },
   white: { fontSize: 16, color: color.surface },
   big: {
     fontSize: 28,
     color: color.inverse,
-    fontWeight: "700",
+    fontFamily: "DMSans_700Bold",
     fontVariant: ["tabular-nums"],
   },
   error: { fontSize: 16, color: color.danger, lineHeight: 22 },

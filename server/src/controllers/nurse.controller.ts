@@ -1,3 +1,4 @@
+import { patientChanged } from "../socket.js";
 import { Request, Response } from "express";
 import { StatusCodes } from "http-status-codes";
 import { Vitals } from "../models/vitals.model.js";
@@ -99,6 +100,7 @@ export const recordVitals = async (
     });
 
     await vitals.save();
+    patientChanged(String(vitals.patient));
 
     res.status(StatusCodes.CREATED).json({
       success: true,

@@ -30,6 +30,27 @@ const claims = z.object({
   sid: z.never().optional(),
 });
 type Identity = z.infer<typeof claims>;
+const updateClaims = claims.extend({
+  role: z.literal(UserRole.PATIENT),
+  sid: objectId,
+  aud: z.literal("healos-patient"),
+});
+async function currentUpdates(socket: Socket) {
+  if (!socket.data.updateSid) return true;
+  const auth = identity(socket);
+  if (!mobileAllowed(auth.userId)) return false;
+  const [session, profile] = await Promise.all([
+    MobileSession.exists({
+      _id: socket.data.updateSid,
+      user: auth.userId,
+      role: UserRole.PATIENT,
+      tokenVersion: auth.tokenVersion,
+      expiresAt: { $gt: new Date() },
+    }),
+    PatientProfile.exists({ user: auth.userId, isComplete: true }),
+  ]);
+  return Boolean(session && profile);
+}
 type MobileCall = z.infer<typeof mobileCallClaims>;
 const mobileCall = (socket: Socket): MobileCall | undefined =>
   socket.data.mobileCall;
@@ -83,7 +104,8 @@ async function authorized(sockets: Socket[]) {
     sockets.map(async (s) => {
       if (
         !current(s, byId.get(identity(s).userId)) ||
-        !(await currentMobileCall(s))
+        !(await currentMobileCall(s)) ||
+        !(await currentUpdates(s))
       ) {
         s.disconnect(true);
         return false;
@@ -248,6 +270,28 @@ export function initSocketIO(http: HttpServer) {
   server.use(async (socket, next) => {
     try {
       const { origin, cookie } = socket.handshake.headers;
+      const updates = socket.handshake.auth?.patientUpdates;
+      if (updates !== undefined) {
+        if (typeof updates !== "string" || updates.length > 2048) throw Error();
+        const { sid, userId, role, exp, tokenVersion } = updateClaims.parse(
+          jwt.verify(updates, envConfig.JWT_SECRET, {
+            audience: "healos-patient",
+            algorithms: ["HS256"],
+          }),
+        );
+        socket.data.identity = { userId, role, exp, tokenVersion };
+        socket.data.updateSid = sid;
+        const user = await User.findById(userId)
+          .select("role tokenVersion isEmailVerified")
+          .lean();
+        if (
+          !current(socket, user ?? undefined) ||
+          !(await currentUpdates(socket))
+        )
+          throw Error();
+        next();
+        return;
+      }
       const ticket = socket.handshake.auth?.callTicket;
       if (ticket !== undefined) {
         if (typeof ticket !== "string" || ticket.length > 2048) throw Error();
@@ -297,6 +341,15 @@ export function initSocketIO(http: HttpServer) {
   });
   server.on("connection", (socket) => {
     const auth = identity(socket);
+    if (socket.data.updateSid) {
+      void socket.join("user:" + auth.userId);
+      const expiry = setTimeout(
+        () => socket.disconnect(true),
+        Math.max(0, auth.exp * 1000 - Date.now()),
+      );
+      socket.once("disconnect", () => clearTimeout(expiry));
+      return;
+    }
     if (mobileCall(socket)) {
       // Media peers also close when the session or visit is revoked while idle.
       let checking = false;
@@ -414,6 +467,10 @@ async function notify(
     }
   }
   for (const socket of await authorized([...sockets])) {
+    if (socket.data.updateSid) {
+      socket.emit("patient:refresh");
+      continue;
+    }
     if (event === "invoice_paid") {
       const payment = payload as { invoiceId?: string; department?: string };
       socket.emit(
@@ -439,6 +496,9 @@ function channel(server: Server, rooms: string[] = []): Channel {
       });
     },
   };
+}
+export function patientChanged(patient: string) {
+  if (active) channel(active, ["user:" + patient]).emit("patient:refresh");
 }
 export function getIO() {
   if (!active) throw new Error("Socket.IO has not been initialized");

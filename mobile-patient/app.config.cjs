@@ -3,11 +3,11 @@ module.exports = ({ config }) => {
 
   return {
     ...config,
-    version: "0.3.0",
+    version: "0.4.0",
     android: {
       ...config.android,
       package: "com.healos.patient",
-      versionCode: 3,
+      versionCode: 4,
     },
     plugins: [
       ...config.plugins.filter(

@@ -10,6 +10,9 @@ export interface IDiagnosticReport extends Document {
   fileUrl?: string;
   fileName?: string;
   localFileName?: string;
+  privateContent?: Buffer;
+  uploadDigest?: string;
+  contentType?: string;
   title?: string;
   fileSize?: string;
   comments?: string;
@@ -77,6 +80,12 @@ const diagnosticReportSchema = new Schema<IDiagnosticReport>(
     fileUrl: { type: String },
     fileName: { type: String },
     localFileName: { type: String, select: false },
+    privateContent: { type: Buffer, select: false },
+    uploadDigest: { type: String, select: false },
+    contentType: {
+      type: String,
+      enum: ["image/jpeg", "image/png", "application/pdf"],
+    },
     title: { type: String },
     fileSize: { type: String },
     comments: { type: String },
@@ -152,6 +161,13 @@ const diagnosticReportSchema = new Schema<IDiagnosticReport>(
 diagnosticReportSchema.index({ patient: 1, state: 1, _id: -1 });
 diagnosticReportSchema.index({ patient: 1, createdAt: -1 });
 diagnosticReportSchema.index({ order: 1 });
+diagnosticReportSchema.index(
+  { patient: 1, uploadDigest: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { uploadDigest: { $type: "string" } },
+  },
+);
 
 export const DiagnosticReport = mongoose.model<IDiagnosticReport>(
   "DiagnosticReport",

@@ -67,21 +67,25 @@ export const pushInput = z
   .strict();
 
 export const checkoutAvailability = z
-  .object({ success: z.literal(true), available: z.boolean() })
+  .object({
+    success: z.literal(true),
+    available: z.boolean(),
+    mode: z.literal("live").optional(),
+  })
   .strict();
 export const checkoutCallback = z.object({
   razorpay_order_id: z.string().regex(/^order_[A-Za-z0-9]+$/),
   razorpay_payment_id: z.string().regex(/^pay_[A-Za-z0-9]+$/),
   razorpay_signature: z.string().regex(/^[a-f0-9]{64}$/),
 });
-export const sandboxOrder = z
+export const nativeOrder = z
   .object({
     success: z.literal(true),
     paymentApplied: z.boolean().optional(),
     paymentPending: z.literal(true).optional(),
     keyId: z
       .string()
-      .regex(/^rzp_test_[A-Za-z0-9]+$/)
+      .regex(/^rzp_(?:test|live)_[A-Za-z0-9]+$/)
       .optional(),
     order: z
       .object({

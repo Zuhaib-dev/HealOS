@@ -12,7 +12,7 @@ export async function getDiagnosticReportFile(
 ): Promise<void> {
   try {
     const report = await DiagnosticReport.findById(req.params.id).select(
-      "+localFileName",
+      "+localFileName +privateContent",
     );
     if (!report) {
       res.status(404).json({ success: false, message: "Report not found" });
@@ -35,6 +35,17 @@ export async function getDiagnosticReportFile(
       return;
     }
 
+    if (report.privateContent && report.contentType) {
+      res.set({
+        "Content-Type": report.contentType,
+        "Content-Disposition":
+          "attachment; filename=report." + report.contentType.split("/")[1],
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+      });
+      res.send(report.privateContent);
+      return;
+    }
     let localName = report.localFileName;
     if (!localName && report.fileUrl) {
       try {

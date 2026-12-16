@@ -1,3 +1,4 @@
+import { billingFilter, billingSummary } from "../services/patient-billing.js";
 import { Request, Response } from "express";
 import {
   Appointment,
@@ -176,22 +177,8 @@ export const getPatientBilling = async (req: Request, res: Response) => {
         Number.parseInt(String(req.query.pageSize || "10"), 10) || 10,
       ),
     );
-    const unpaidOnlineAppointmentIds = await Appointment.find({
-      patient: patientId,
-      paymentMethod: "ONLINE",
-      paymentStatus: "PENDING_ONLINE",
-      status: "PENDING",
-    }).distinct("_id");
-    const filter = {
-      patient: patientId,
-      appointment: { $nin: unpaidOnlineAppointmentIds },
-    };
-
-    const year = new Intl.DateTimeFormat("en-US", {
-      timeZone: "Asia/Kolkata",
-      year: "numeric",
-    }).format(new Date());
-    const [invoices, total, summaryRows] = await Promise.all([
+    const filter = await billingFilter(patientId);
+    const [invoices, total, summary] = await Promise.all([
       Invoice.find(filter)
         .populate("appointment", "date timeSlot paidAmount amount")
         .sort({ createdAt: -1, _id: -1 })
@@ -199,159 +186,8 @@ export const getPatientBilling = async (req: Request, res: Response) => {
         .limit(pageSize)
         .lean(),
       Invoice.countDocuments(filter),
-      Invoice.aggregate([
-        { $match: filter },
-        {
-          $lookup: {
-            from: "appointments",
-            localField: "appointment",
-            foreignField: "_id",
-            pipeline: [{ $project: { paidAmount: 1 } }],
-            as: "appointmentInfo",
-          },
-        },
-        {
-          $addFields: {
-            insurance: { $ifNull: ["$insuranceCoverage", 0] },
-            recordedPaid: {
-              $max: [
-                { $ifNull: ["$paidAmount", 0] },
-                {
-                  $ifNull: [
-                    { $arrayElemAt: ["$appointmentInfo.paidAmount", 0] },
-                    0,
-                  ],
-                },
-              ],
-            },
-            hasPaymentHistory: {
-              $gt: [{ $size: { $ifNull: ["$paymentHistory", []] } }, 0],
-            },
-          },
-        },
-        {
-          $addFields: {
-            paidEffective: {
-              $cond: [
-                { $eq: ["$status", "PAID"] },
-                {
-                  $max: [
-                    "$recordedPaid",
-                    { $subtract: ["$totalAmount", "$insurance"] },
-                  ],
-                },
-                { $max: [0, "$recordedPaid"] },
-              ],
-            },
-            paymentsThisYear: {
-              $filter: {
-                input: { $ifNull: ["$paymentHistory", []] },
-                as: "payment",
-                cond: {
-                  $and: [
-                    { $ne: ["$$payment.method", "INSURANCE"] },
-                    {
-                      $eq: [
-                        {
-                          $dateToString: {
-                            date: "$$payment.paidAt",
-                            format: "%Y",
-                            timezone: "Asia/Kolkata",
-                          },
-                        },
-                        year,
-                      ],
-                    },
-                  ],
-                },
-              },
-            },
-          },
-        },
-        {
-          $group: {
-            _id: null,
-            outstanding: {
-              $sum: {
-                $cond: [
-                  { $ne: ["$status", "CANCELLED"] },
-                  {
-                    $max: [
-                      0,
-                      {
-                        $subtract: [
-                          { $subtract: ["$totalAmount", "$insurance"] },
-                          "$paidEffective",
-                        ],
-                      },
-                    ],
-                  },
-                  0,
-                ],
-              },
-            },
-            dueCount: {
-              $sum: {
-                $cond: [
-                  {
-                    $and: [
-                      { $ne: ["$status", "CANCELLED"] },
-                      {
-                        $gt: [
-                          {
-                            $subtract: [
-                              { $subtract: ["$totalAmount", "$insurance"] },
-                              "$paidEffective",
-                            ],
-                          },
-                          0,
-                        ],
-                      },
-                    ],
-                  },
-                  1,
-                  0,
-                ],
-              },
-            },
-            insured: { $sum: "$insurance" },
-            paidThisYear: {
-              $sum: {
-                $cond: [
-                  "$hasPaymentHistory",
-                  { $sum: "$paymentsThisYear.amount" },
-                  {
-                    $cond: [
-                      {
-                        $eq: [
-                          {
-                            $dateToString: {
-                              date: "$paidAt",
-                              format: "%Y",
-                              timezone: "Asia/Kolkata",
-                            },
-                          },
-                          year,
-                        ],
-                      },
-                      "$paidEffective",
-                      0,
-                    ],
-                  },
-                ],
-              },
-            },
-          },
-        },
-      ]),
+      billingSummary(filter),
     ]);
-
-    const summary = summaryRows[0] || {
-      outstanding: 0,
-      dueCount: 0,
-      insured: 0,
-      paidThisYear: 0,
-    };
 
     res.status(200).json({
       status: "success",
@@ -475,6 +311,7 @@ const profileSchema = z.object({
   emergencyContactName: z.string().optional(),
   allergies: z.array(z.string()).optional(),
   medicalHistory: z.string().optional(),
+  bio: z.string().max(1000).optional(),
   address: z.string().optional(),
   height: z.number().optional(),
   heightUnit: z.enum(["cm", "ft"]).optional(),

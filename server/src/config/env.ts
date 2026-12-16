@@ -96,7 +96,7 @@ const envSchema = z
       .regex(/^turns?:[^\s]+$/)
       .optional(),
     MOBILE_VIDEO_TURN_SECRET: z.string().min(16).optional(),
-    MOBILE_CHECKOUT: z.enum(["off", "sandbox"]).default("off"),
+    MOBILE_CHECKOUT: z.enum(["off", "sandbox", "live"]).default("off"),
     RAZORPAY_KEY_ID: z.string().optional(),
     RAZORPAY_KEY_SECRET: z.string().optional(),
 

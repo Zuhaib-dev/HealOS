@@ -170,3 +170,41 @@ it("limits native checkout to owned invoices, verified profiles and sandbox cred
     envConfig.RAZORPAY_KEY_ID = key;
   }
 });
+
+it("requires a live deployment, a live key and an app supporting live checkout", async () => {
+  const original = {
+    NODE_ENV: envConfig.NODE_ENV,
+    MOBILE_ACCESS: envConfig.MOBILE_ACCESS,
+    MOBILE_CHECKOUT: envConfig.MOBILE_CHECKOUT,
+    RAZORPAY_KEY_ID: envConfig.RAZORPAY_KEY_ID,
+  };
+  const { read } = await fixture();
+  const invoice = (await read())!;
+  const user = (await User.findById(invoice.patient))!;
+  await PatientProfile.create({ user: user.id, isComplete: true });
+  const session = (await startSession(user))!;
+  const info = () =>
+    request(app)
+      .get("/api/v1/payment/mobile-invoice")
+      .auth(session.token, { type: "bearer" });
+  try {
+    envConfig.MOBILE_CHECKOUT = "live";
+    envConfig.RAZORPAY_KEY_ID = "rzp_live_synthetic";
+    expect((await info().set("X-HealOS-Checkout", "2")).body.available).toBe(
+      false,
+    );
+    envConfig.NODE_ENV = "production";
+    envConfig.MOBILE_ACCESS = "all";
+    expect((await info()).body.available).toBe(false);
+    expect((await info().set("X-HealOS-Checkout", "2")).body).toMatchObject({
+      available: true,
+      mode: "live",
+    });
+    envConfig.RAZORPAY_KEY_ID = "rzp_test_demo";
+    expect((await info().set("X-HealOS-Checkout", "2")).body.available).toBe(
+      false,
+    );
+  } finally {
+    Object.assign(envConfig, original);
+  }
+});

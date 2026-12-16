@@ -1,10 +1,14 @@
 import request from "supertest";
+import * as provider from "../controllers/ai.controller";
 import { Types } from "mongoose";
 import { mkdir, writeFile, unlink, symlink } from "node:fs/promises";
 import sharp from "sharp";
+import { PDFDocument } from "pdf-lib";
 import app from "../app";
 import {
   Consultation,
+  Vitals,
+  DiagnosticOrder,
   DiagnosticReport,
   Invoice,
   Appointment,
@@ -62,6 +66,14 @@ it("paginates completed consultations, scopes cursors and separates prescription
     status: "COMPLETED",
     medicines: [medicine],
   });
+  const full = await get(a.token, "consultations/" + c.id)
+    .set("X-HealOS-Records", "2")
+    .expect(200);
+  expect(full.body.medicines[0].name).toBe("Demo");
+  expect(full.text).not.toContain("isDispensed");
+  expect(
+    (await get(a.token, "consultations/" + c.id)).body.medicines,
+  ).toBeUndefined();
   const first = await get(a.token, "consultations")
     .expect(200)
     .expect("Cache-Control", /no-store/);
@@ -114,6 +126,15 @@ it("omits pending online bookings and provider identifiers and reconciles paise"
   await get(a.token, path).expect(404);
   await Appointment.updateOne({ _id: appt.id }, { status: "CONFIRMED" });
   const detail = await get(a.token, path).expect(200);
+  const totals = (token: string) =>
+    get(token, "bills").set("X-HealOS-Records", "2").expect(200);
+  expect((await totals(a.token)).body.billing).toMatchObject({
+    insured: 2000,
+    dueCount: 1,
+    outstanding: 3055,
+  });
+  expect((await totals(b.token)).body.billing.outstanding).toBe(0);
+  expect((await get(a.token, "bills")).body.billing).toBeUndefined();
   expect(detail.body).toMatchObject({ total: 10055, paid: 5000, due: 3055 });
   expect(detail.text).not.toContain("private");
   await get(b.token, path).expect(404);
@@ -273,4 +294,197 @@ it("renders only the requested verified PDF page and rechecks access on every pa
   } finally {
     await unlink(file);
   }
+});
+
+const chart = "/api/v1/patient/mobile-chart";
+it("keeps extended charts private, validates edits and detects stale writes", async () => {
+  const a = await patient(),
+    other = await patient();
+  const read = (token: string) =>
+    request(app).get(chart).auth(token, { type: "bearer" });
+  const {
+    body: { profile },
+  } = await read(a.token)
+    .expect(200)
+    .expect("Cache-Control", /no-store/);
+  const details = {
+    dob: "2001-01-01",
+    gender: "OTHER",
+    height: 163,
+    heightUnit: "cm",
+    weight: 57,
+    bloodGroup: "A+",
+    bio: "Private example",
+    medicalHistory: "Example",
+    allergies: ["Example"],
+    address: "Example",
+  };
+  const update = (changes: object) =>
+    request(app)
+      .put(chart)
+      .auth(a.token, { type: "bearer" })
+      .send({ version: profile.version, details: { ...details, ...changes } });
+  await update({ patient: other.id }).expect(400);
+  await update({ weight: -1 }).expect(400);
+  await update({ emergencyPhone: "123456789" }).expect(400);
+  await update({ heightUnit: "ft" }).expect(400);
+  expect((await update({}).expect(200)).body.profile).toMatchObject(details);
+  await update({}).expect(409);
+  expect((await read(other.token)).text).not.toContain(details.bio);
+  await Vitals.create({
+    patient: a.id,
+    recordedBy: doctor,
+    spo2: 96,
+    temperature: 36.5,
+    notes: "internal",
+  });
+  await DiagnosticOrder.create({
+    patient: a.id,
+    doctor,
+    testName: "Test A",
+    testType: "PATHOLOGY",
+  });
+  const overview = (token: string) =>
+    request(app)
+      .get(chart + "/overview")
+      .auth(token, { type: "bearer" });
+  const result = await overview(a.token).expect(200);
+  expect(result.body.tests[0].title).toBe("Test A");
+  expect(result.body.vitals[0].spo2).toBe(96);
+  expect(result.text).not.toContain("internal");
+  expect((await overview(other.token)).body.vitals).toEqual([]);
+});
+it("validates private documents before storing, sharing or requesting AI", async () => {
+  const a = await patient(),
+    other = await patient();
+  const upload = (bytes: Buffer, name = "example.png") =>
+    request(app)
+      .post(chart + "/upload")
+      .auth(a.token, { type: "bearer" })
+      .field("title", "A scan")
+      .attach("file", bytes, name);
+  await upload(Buffer.from("invalid")).expect(422);
+  await upload(Buffer.from("%PDF-bogus"), "sample.pdf").expect(422);
+  const png = await sharp({
+    create: { width: 10, height: 10, channels: 3, background: "white" },
+  })
+    .png()
+    .toBuffer();
+  const {
+    body: { id },
+  } = await upload(png).expect(201);
+  expect((await upload(png).expect(200)).body.id).toBe(id);
+  const search = (token: string, title: string) =>
+    request(app)
+      .post(root + "reports/search")
+      .auth(token, { type: "bearer" })
+      .send({ title });
+  expect((await search(a.token, "SCAn").expect(200)).body.items[0].id).toBe(id);
+  expect((await search(a.token, ".*").expect(200)).body.items).toEqual([]);
+  expect((await search(other.token, "scan").expect(200)).body.items).toEqual(
+    [],
+  );
+  await search(a.token, " ").expect(400);
+  const path = "reports/" + id;
+  await get(other.token, path + "/file").expect(404);
+  await get(a.token, path + "/preview").expect(200);
+  expect((await get(a.token, path + "/file").expect(200)).body.mime).toBe(
+    "image/png",
+  );
+  expect((await DiagnosticReport.findById(id))?.privateContent).toBeUndefined();
+  const ask = (token: string, extras: object) =>
+    request(app)
+      .post(chart + "/ai")
+      .auth(token, { type: "bearer" })
+      .send({ kind: "report", reportId: id, ...extras });
+  await ask(a.token, {}).expect(400);
+  await ask(a.token, { consent: true, fileUrl: "https://example.test" }).expect(
+    400,
+  );
+  await ask(other.token, { consent: true }).expect(404);
+  const generateContent = jest
+    .fn()
+    .mockResolvedValue({ text: "Sample explanation" });
+  const spy = jest
+    .spyOn(provider, "getAI")
+    .mockReturnValue({ models: { generateContent } } as unknown as ReturnType<
+      typeof provider.getAI
+    >);
+  try {
+    expect(
+      (await ask(a.token, { consent: true, question: "Example?" }).expect(200))
+        .body.text,
+    ).toBe("Sample explanation");
+    expect(generateContent).toHaveBeenCalledTimes(1);
+    const parts = generateContent.mock.calls[0][0].contents[0].parts;
+    expect(parts[0].inlineData.mimeType).toBe("image/png");
+    expect(parts[1].text).toBe("Example?");
+    expect(JSON.stringify(parts)).not.toContain(a.id);
+  } finally {
+    spy.mockRestore();
+  }
+  await DiagnosticReport.updateOne({ _id: id }, { state: "quarantined" });
+  await get(a.token, path + "/file").expect(404);
+  await upload(png).expect(409);
+  await ask(a.token, { consent: true }).expect(404);
+});
+it("accepts a patient PDF, enforces the size cap and refuses an active PDF", async () => {
+  const a = await patient();
+  const upload = (bytes: Buffer) =>
+    request(app)
+      .post(chart + "/upload")
+      .auth(a.token, { type: "bearer" })
+      .field("title", "Synthetic lab")
+      .attach("file", bytes, "test.pdf");
+  const pdf = Buffer.from(samplePdf());
+  const {
+    body: { id },
+  } = await upload(pdf).expect(201);
+  const file = await get(a.token, "reports/" + id + "/file").expect(200);
+  expect(file.body.data).toBe(pdf.toString("base64"));
+  expect(file.body.mime).toBe("application/pdf");
+  await upload(Buffer.alloc(5 * 1024 * 1024 + 1)).expect(413);
+  const active = await PDFDocument.load(pdf);
+  active.addJavaScript("test", "void 0");
+  await upload(Buffer.from(await active.save())).expect(422);
+});
+it("binds daily checkmarks to the signed-in prescription, medicine and clinic day", async () => {
+  const a = await patient(),
+    b = await patient();
+  const c = await Consultation.create({
+    patient: a.id,
+    doctor,
+    status: "COMPLETED",
+    medicines: [
+      {
+        name: "Sample",
+        frequency: "Example",
+        dosage: "Example",
+        duration: "Example",
+      },
+    ],
+  });
+  const detail = await get(a.token, "medications/" + c.id)
+    .set("X-HealOS-Records", "2")
+    .expect(200);
+  const medicine = detail.body.medicines[0].id;
+  expect(medicine).toBeDefined();
+  const path = chart + "/doses/" + c.id;
+  const read = () => request(app).get(path).auth(a.token, { type: "bearer" });
+  const {
+    body: { date },
+  } = await read().expect(200);
+  const put = (token: string, extras: object) =>
+    request(app)
+      .put(path)
+      .auth(token, { type: "bearer" })
+      .send({ date, medicine, taken: true, prescription: c.id, ...extras });
+  await put(b.token, {}).expect(404);
+  await put(a.token, { date: "1999-01-01" }).expect(409);
+  await put(a.token, { medicine: b.id }).expect(400);
+  await put(a.token, {}).expect(200);
+  await put(a.token, {}).expect(200);
+  expect((await read()).body.taken).toEqual([medicine]);
+  await put(a.token, { taken: false }).expect(200);
+  expect((await read()).body.taken).toEqual([]);
 });

@@ -105,7 +105,9 @@ export function VisitTools({
       if (choice.canceled || !active.current) return;
       const file = choice.assets[0];
       if (
-        !file?.uri.startsWith("content://") ||
+        !file?.uri.startsWith(
+          Platform.OS === "android" ? "content://" : "file://",
+        ) ||
         !file.mimeType ||
         !["image/jpeg", "image/png"].includes(file.mimeType) ||
         !file.size ||
@@ -153,7 +155,7 @@ export function VisitTools({
     if (!threadOpen) return;
     const controller = new AbortController();
     let loading = false;
-    const timer = setInterval(() => {
+    const checkMessages = () => {
       if (working.current || loading) return;
       loading = true;
       void session
@@ -179,9 +181,12 @@ export function VisitTools({
         .finally(() => {
           loading = false;
         });
-    }, 12000);
+    };
+    const unsubscribe = session.onUpdate(checkMessages);
+    const timer = setInterval(checkMessages, 30000);
     return () => {
       controller.abort();
+      unsubscribe();
       clearInterval(timer);
     };
   }, [session, id, threadOpen]);

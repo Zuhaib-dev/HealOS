@@ -1,9 +1,11 @@
+import { patientChanged } from "../socket";
 import { User, UserRole } from "../models/index.js";
 import { MobileSession } from "../models/mobile-session.model.js";
 import { mobileAllowed } from "./mobile-session.service.js";
 import { envConfig } from "../config/env.js";
 
 export function notifyPatient(patient: string) {
+  patientChanged(patient);
   if (envConfig.MOBILE_PUSH === "on") void send(patient).catch(() => undefined);
 }
 async function send(patient: string) {

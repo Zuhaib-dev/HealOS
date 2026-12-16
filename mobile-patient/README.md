@@ -1,6 +1,12 @@
 # HealOS Patient Mobile
 
-This Android-first Expo and TypeScript app uses the same Express API and MongoDB accounts as the web app. Phase 1 covers registration, email verification, password sign-in and recovery, session management and patient onboarding. Phase 2 adds the next visit, upcoming appointments, history and read-only details. Phase 3 adds doctor discovery, in-person booking and profile editing. Phase 4 adds the read-only Records tab. Phase 5 adds on-demand hospital notices and [pilot controls](./ROLLOUT.md). The [roadmap](./ROADMAP.md) tracks the clinical screens and release checks.
+This Android-first Expo app shares patient accounts and records with the web portal through Express and MongoDB. See the [Android testing guide](./ANDROID.md) for checkout, video and verification with synthetic accounts. Test the server and app together before rollout.
+
+## Health and privacy
+
+Open **Vitals** for recent readings, pending tests and recommended follow-ups. When the app is active, authenticated Socket.IO events signal changes without carrying clinical data. The app fetches updates through the same scoped API. Pull to refresh if the connection drops.
+
+Optional AI actions use the server’s Gemini integration. Express needs `GEMINI_API_KEY` and can override the default model with `GEMINI_MODEL`. Review provider configuration and data handling before use with real records. Each request asks for confirmation. Depending on the action, Gemini receives a profile draft, recent measurements or report data. For a report without structured results or findings this can include the full file. Follow-up questions include the previous exchange. AI output stays in the current view unless the patient chooses to save a profile draft.
 
 ## Hospital notices
 
@@ -10,13 +16,15 @@ On Home, scroll below your next visit and tap **Check notices**. Tap a date to o
 
 Choose **Records** to browse completed consultations, prescription history, verified reports and invoices. Each page has at most ten entries. Pull down to refresh. Open an entry for details, then use Back to return to that page. Prescription dates describe when the record was created. Confirm current treatment with the clinician.
 
-The app requests a reduced-size JPEG when you tap **Preview report**. For PDF reports it loads one page at a time. Express checks the patient, session and report state again and returns the image inline. The app creates no temporary file. Private local PNG and JPEG inputs up to 8 MiB and 16 megapixels are eligible. Output is limited to 1200 pixels per side and 1 MiB. Use the web portal for originals. Private local PDFs require Poppler on the Express host. Online checkout opens the web portal.
+Use **Results → Add a report** to upload a PDF, JPEG or PNG up to 5 MB. Images are re-encoded and PDFs must be unencrypted with at most 50 pages. Uploaded content is excluded from ordinary MongoDB query results and served through authenticated file routes. The app loads previews one page at a time. PDF preview requires Poppler on the Express host. Explicit export uses a temporary private file and the system share sheet. Exported copies are controlled by the destination app.
+
+**Visit notes** includes printable consultation summaries. **Medicines** offers a personal checklist that resets each clinic day. Each mark belongs to one prescription and medicine. **Bills** shows the portal balance, insurance and annual payments with invoice printing and native checkout where enabled.
 
 For device acceptance, use synthetic data. Check navigation and memory on a low-memory Android device, background the app during a preview request, then sign out and switch accounts. Confirm the old image disappears, no file appears in shared storage and native caches retain no patient data. Repeat on iOS before release.
 
 ## Android APK and device testing
 
-See the [Android testing guide](./ANDROID.md) for the bundled APK, Fast Refresh, and web checkout and video setup.
+See the [Android testing guide](./ANDROID.md) for the bundled APK, Fast Refresh, and native checkout and video setup.
 
 For the public app, use the [HealOS install page](https://healos-theta.vercel.app/install) or [GitHub Releases](https://github.com/Zuhaib-dev/HealOS/releases/latest). It uses the same hosted API and accounts as the web portal. The public package is `com.healos.patient`.
 
@@ -89,11 +97,11 @@ For device verification, use synthetic accounts with different schedules. Check 
 
 ## Booking and profile
 
-From **Home**, choose **Book a visit**, search by name or specialty and select a date in clinic time. The estimate comes from Express. Review the amount and visit time before submitting. If either changes, the app reloads availability for confirmation. A successful booking shows the assigned time and arrival time. Choose pay-at-clinic in mobile or use **Book video or pay online** to continue in the web portal. Request eligible visit changes from **Visit details**.
+From **Home**, choose **Book a visit**, search by name or specialty and select a date in clinic time. The estimate comes from Express. Review the amount and visit time before submitting. If either changes, the app reloads availability for confirmation. A successful booking shows the assigned time and arrival time. Choose pay-at-clinic or an available online advance for a clinic or video visit. Request eligible visit changes from **Visit details**.
 
 For a lost response use **Retry same booking** on the same screen. If the app was closed, check **Upcoming** before starting another booking. The app keeps form contents and the retry key in memory only.
 
-Use **My profile** to update your birth date or emergency contact. Enter both contact fields or clear both. The server checks the profile version and asks for a reload if the record has changed. Separate personal phone details are unaffected.
+Use **My profile** to review and update your health details, allergies, address, bio and emergency contact. Enter both contact fields or clear both. The server checks the profile version and asks for a reload if the record has changed. Separate personal phone details are unaffected.
 
 ## Verify
 

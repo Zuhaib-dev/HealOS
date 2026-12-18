@@ -53,6 +53,7 @@ export interface IAppointment extends Document {
   status: AppointmentStatus;
   paymentMethod: PaymentMethod;
   paymentStatus: PaymentStatus;
+  coupon?: mongoose.Types.ObjectId;
   amount: number;
   advanceAmount?: number;
   paidAmount?: number;
@@ -84,6 +85,7 @@ const appointmentSchema = new Schema<IAppointment>(
       enum: ["UPI", "CARD"],
       select: false,
     },
+    coupon: { type: Schema.Types.ObjectId, select: false },
     bookingKey: { type: String, select: false },
     bookingFingerprint: { type: String, select: false },
     invoicePending: { type: Boolean, select: false },
@@ -139,6 +141,10 @@ const appointmentSchema = new Schema<IAppointment>(
 
 // Also covers the patient/date prefix. Keep the existing deployed index until
 // the ordered index is built and query plans have been checked in staging.
+appointmentSchema.index(
+  { coupon: 1 },
+  { unique: true, partialFilterExpression: { coupon: { $type: "objectId" } } },
+);
 appointmentSchema.index({ patient: 1, date: 1, timeSlot: 1, _id: 1 });
 appointmentSchema.index({ doctor: 1, date: 1 });
 appointmentSchema.index({ status: 1, date: 1 });

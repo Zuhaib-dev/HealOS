@@ -9,6 +9,7 @@ import {
   sendReceipt,
 } from "../services/mobile-booking.service.js";
 import { Request, Response } from "express";
+import { Alert } from "../services/alert-inbox.js";
 import { StatusCodes } from "http-status-codes";
 import {
   Appointment,
@@ -227,13 +228,34 @@ export const bookAppointment = async (
         return;
       }
 
+      let total = availability.consultationFee;
+      const coupon = mobile?.success ? mobile.data.coupon : undefined;
+      if (coupon) {
+        const issued = await Alert.findOne({
+          _id: coupon,
+          user: patientId,
+          kind: "offer",
+          validUntil: { $gt: new Date() },
+        })
+          .select("discount")
+          .lean();
+        if (
+          !issued?.discount ||
+          !Number.isSafeInteger(issued.discount) ||
+          issued.discount <= 0 ||
+          issued.discount >= total
+        ) {
+          res.sendStatus(409);
+          return;
+        }
+        total = Math.round((total - issued.discount) * 100) / 100;
+      }
       if (
         mobile?.success &&
         (timeSlot !== mobile.data.expectedSlot ||
-          availability.consultationFee !== mobile.data.expectedFee ||
+          total !== mobile.data.expectedFee ||
           (online &&
-            online.advance !==
-              Math.min(availability.advanceFee, availability.consultationFee)))
+            online.advance !== Math.min(availability.advanceFee, total)))
       ) {
         if (await replay()) return;
         res.sendStatus(409);
@@ -262,8 +284,11 @@ export const bookAppointment = async (
         status: AppointmentStatus.PENDING,
         paymentMethod,
         paymentStatus,
-        amount: availability.consultationFee,
-        advanceAmount: availability.advanceFee,
+        amount: total,
+        ...(coupon ? { coupon } : {}),
+        advanceAmount: coupon
+          ? Math.min(availability.advanceFee, total)
+          : availability.advanceFee,
         arrivalTime: formatTime(Math.max(0, toMinutes(timeSlot) - 10)),
         slotEndTime: formatTime(
           toMinutes(timeSlot) + availability.slotDurationMinutes,
@@ -643,7 +668,10 @@ export const updateAppointmentStatus = async (
       previousStatus !== appointment.status &&
       ["CONFIRMED", "CANCELLED"].includes(appointment.status)
     )
-      notifyPatient(String(appointment.patient));
+      notifyPatient(
+        String(appointment.patient),
+        appointment.status === "CONFIRMED" ? "confirmed" : "cancelled",
+      );
 
     const updated = await Appointment.findById(id)
       .populate("doctor", "name email avatarUrl")

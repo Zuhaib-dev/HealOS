@@ -1,6 +1,11 @@
 import mongoose, { Document, Schema } from "mongoose";
 
 export interface INotification extends Document {
+  publishAt?: Date;
+  pending?: boolean;
+  discount?: number;
+  offer?: boolean;
+  recipient?: mongoose.Types.ObjectId;
   title: string;
   message: string;
   targetGroup: "EVERYONE" | "PATIENTS" | "DOCTORS" | "SPECIFIC";
@@ -13,6 +18,11 @@ export interface INotification extends Document {
 
 const NotificationSchema = new Schema<INotification>(
   {
+    publishAt: Date,
+    pending: Boolean,
+    discount: Number,
+    offer: Boolean,
+    recipient: Schema.Types.ObjectId,
     title: { type: String, required: true },
     message: { type: String, required: true },
     targetGroup: {
@@ -27,6 +37,7 @@ const NotificationSchema = new Schema<INotification>(
   { timestamps: true },
 );
 
+NotificationSchema.index({ pending: 1, publishAt: 1 });
 NotificationSchema.index({ targetGroup: 1, _id: -1 });
 export const Notification = mongoose.model<INotification>(
   "Notification",

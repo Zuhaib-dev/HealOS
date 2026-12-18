@@ -28,6 +28,7 @@ import {
   requests,
   decide,
 } from "../controllers/visit-change.controller.js";
+import { inbox } from "../services/alert-inbox.js";
 const router = Router();
 router.use((_req, res, next) => {
   res.set("Cache-Control", "private, no-store");
@@ -140,6 +141,10 @@ router
   .route("/:id/change")
   .get(verifyToken, patientAccess, change)
   .put(verifyToken, patientAccess, careLimit("changes", 12), change);
+router
+  .route("/inbox")
+  .get(verifyToken, patientAccess, inbox)
+  .put(verifyToken, patientAccess, careLimit("inbox", 60), inbox);
 router
   .route("/notifications")
   .get(verifyToken, patientAccess, notifications)

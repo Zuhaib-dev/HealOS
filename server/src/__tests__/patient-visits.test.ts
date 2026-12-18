@@ -1,3 +1,4 @@
+import { dispatchDue } from "../services/mobile-push.service";
 import request from "supertest";
 import sharp from "sharp";
 import { Types } from "mongoose";
@@ -279,7 +280,7 @@ it("encrypts messages, scopes participants, deduplicates and honors opt-out", as
   const previous = envConfig.MOBILE_PUSH;
   try {
     envConfig.MOBILE_PUSH = "on";
-    await send(a.token, settings, { token }, "put").expect(200);
+    await send(a.token, settings, { token, audible: true }, "put").expect(200);
     await send(doctor.token, path, {
       key: reply.key,
       text: "private reply",
@@ -290,11 +291,22 @@ it("encrypts messages, scopes participants, deduplicates and honors opt-out", as
     expect(payload).toEqual([
       {
         to: token,
-        body: "Open HealOS to check for updates.",
+        title: "New message",
+        body: "Your care team sent you a reply.",
+        sound: "default",
+        data: { kind: "message" },
         ttl: 900,
-        channelId: "updates",
+        channelId: "care-v2",
       },
     ]);
+    const inbox = api + "inbox";
+    const item = (await read(a.token, inbox).expect(200)).body.items[0];
+    expect(item).toMatchObject({ kind: "message", read: false });
+    await send(other.token, inbox, { read: item.id }, "put").expect(404);
+    expect(
+      (await send(a.token, inbox, { read: item.id }, "put").expect(200)).body
+        .items[0].read,
+    ).toBe(true);
     await send(a.token, settings, { token: null }, "put").expect(200);
     const after = (await read(a.token, path)).body;
     expect(after.messages[1].author).toBe("DOCTOR");
@@ -464,4 +476,26 @@ it("shares only verified reports and resized photos with the assigned doctor", a
   await read(unassigned.token, photoPath).expect(404);
   await Appointment.updateOne({ _id: row.id }, { status: "COMPLETED" });
   await read(doctor.token, photoPath).expect(404);
+});
+
+it("deduplicates confirmed reminders across clinic midnight and ignores cancellations", async () => {
+  const previous = envConfig.MOBILE_PUSH;
+  try {
+    envConfig.MOBILE_PUSH = "on";
+    const a = await patient();
+    await Appointment.create([
+      booking(a.id, { timeSlot: "00:15" }),
+      booking(a.id, { timeSlot: "00:14", status: "CANCELLED" }),
+    ]);
+    const now = new Date("2098-12-31T17:45:00Z");
+    await Promise.all([dispatchDue(now), dispatchDue(now)]);
+    await dispatchDue(new Date(now.getTime() + 60000));
+    const path = "/api/v1/appointments/inbox";
+    const items = (await read(a.token, path).expect(200)).body.items;
+    expect(items).toHaveLength(1);
+    expect(items[0].kind).toBe("reminder");
+    await read(a.web, path).expect(403);
+  } finally {
+    envConfig.MOBILE_PUSH = previous;
+  }
 });

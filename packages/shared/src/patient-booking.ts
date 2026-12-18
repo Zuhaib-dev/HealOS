@@ -12,6 +12,7 @@ export const mobileBooking = z
     reason: z.string().trim().min(3).max(300),
     expectedSlot: time,
     expectedFee: fee,
+    coupon: visitId.optional(),
     online: z
       .object({
         type: z.enum(["IN_PERSON", "TELECONSULT"]),

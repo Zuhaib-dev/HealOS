@@ -136,6 +136,7 @@ export const verifyToken = async (
             /^\/[a-f0-9]{24}\/thread$/.test(req.path)) ||
           (["GET", "PUT"].includes(req.method) &&
             (/^\/[a-f0-9]{24}\/change$/.test(req.path) ||
+              req.path === "/inbox" ||
               req.path === "/notifications")) ||
           (req.method === "GET" &&
             ["/doctors-list", "/availability", "/message-visits"].includes(

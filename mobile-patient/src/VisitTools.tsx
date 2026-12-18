@@ -65,18 +65,31 @@ export function PortalAction({ page }: { page: keyof typeof portalPages }) {
 }
 const reminder = "healos-visit-reminder";
 let revision = 0;
-export async function clearReminder() {
+export async function clearReminder(all = true) {
   revision++;
   const n = await import("expo-notifications");
-  await n.cancelScheduledNotificationAsync(reminder);
+  if (!all) return n.cancelScheduledNotificationAsync(reminder);
+  await Promise.all([
+    n.cancelScheduledNotificationAsync(reminder),
+    n.cancelScheduledNotificationAsync("medicine-daily"),
+    n.dismissAllNotificationsAsync(),
+  ]);
+  n.clearLastNotificationResponse();
 }
-export async function permitNotifications() {
+export async function alertChannel() {
   const n = await import("expo-notifications");
   if (Platform.OS === "android")
-    await n.setNotificationChannelAsync("updates", {
-      name: "Updates",
-      importance: n.AndroidImportance.DEFAULT,
+    await n.setNotificationChannelAsync("care-v2", {
+      sound: "default",
+      enableVibrate: true,
+      lockscreenVisibility: n.AndroidNotificationVisibility.PRIVATE,
+      name: "HealOS care alerts",
+      importance: n.AndroidImportance.HIGH,
     });
+  return n;
+}
+export async function permitNotifications() {
+  const n = await alertChannel();
   if (!(await n.requestPermissionsAsync()).granted) throw Error();
   return n;
 }
@@ -464,14 +477,19 @@ export function VisitTools({
                       return;
                     await n.scheduleNotificationAsync({
                       identifier: reminder,
-                      content: { body: "Open HealOS to check your schedule." },
+                      content: {
+                        title: "Upcoming appointment",
+                        sound: "default",
+                        data: { kind: "reminder" },
+                        body: "Your visit starts in about an hour.",
+                      },
                       trigger: {
                         type: n.SchedulableTriggerInputTypes.DATE,
                         date: new Date(when - 3600000),
-                        channelId: "updates",
+                        channelId: "care-v2",
                       },
                     });
-                    if (version !== revision) await clearReminder();
+                    if (version !== revision) await clearReminder(false);
                     else {
                       setStatus("Reminder scheduled.");
                       void feedback("success");
@@ -487,7 +505,7 @@ export function VisitTools({
             disabled={busy}
             onPress={() =>
               void run(async () => {
-                await clearReminder();
+                await clearReminder(false);
                 setStatus("Reminder cleared.");
               }, "Couldn’t clear reminder.")
             }

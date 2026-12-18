@@ -1,3 +1,4 @@
+import { Alert } from "../services/alert-inbox";
 import { envConfig } from "../config/env";
 import { randomUUID } from "node:crypto";
 import request from "supertest";
@@ -281,4 +282,30 @@ it("recovers a captured advance once and creates the remaining balance only afte
     envConfig.RAZORPAY_KEY_ID = keyId;
     envConfig.RAZORPAY_KEY_SECRET = secret;
   }
+});
+
+it("binds a single discount to its patient and invoices the reviewed price once", async () => {
+  const { patient, body, save } = await fixture();
+  const issue = (user: string, days: number) =>
+    Alert.create({
+      user,
+      kind: "offer",
+      validUntil: new Date(Date.now() + days * 86400000),
+      discount: 50,
+    });
+  const apply = (coupon: string) => ({ ...body, coupon, expectedFee: 275 });
+  await save(randomUUID(), apply((await issue(body.doctorId, 1)).id)).expect(
+    409,
+  );
+  await save(randomUUID(), apply((await issue(patient.id, -1)).id)).expect(409);
+  const issued = await issue(patient.id, 1);
+  await save(randomUUID(), { ...apply(issued.id), expectedFee: 1 }).expect(409);
+  const key = randomUUID();
+  await save(key, apply(issued.id)).expect(201);
+  await save(key, apply(issued.id)).expect(201);
+  await save(randomUUID(), { ...apply(issued.id), date: "2099-02-20" }).expect(
+    409,
+  );
+  expect((await Invoice.findOne())?.totalAmount).toBe(275);
+  expect(await Appointment.countDocuments()).toBe(1);
 });

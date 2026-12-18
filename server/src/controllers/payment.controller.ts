@@ -307,7 +307,7 @@ async function reconcilePaidInvoiceOrder(
   }
 
   emitPaymentUpdates(invoice._id, appointment || undefined);
-  notifyPatient(String(invoice.patient));
+  notifyPatient(String(invoice.patient), "billing");
   return amount;
 }
 
@@ -804,7 +804,7 @@ export const verifyPayment = async (req: Request, res: Response) => {
       emitPaymentUpdates(invoice._id, appointment || undefined);
     }
 
-    notifyPatient(String(patientId));
+    notifyPatient(String(patientId), "billing");
     res.status(200).json({
       success: true,
       message: "Payment verified successfully",
@@ -1055,7 +1055,7 @@ export function mobileAdvance(verify: boolean): RequestHandler {
       await ensureInvoice(paid);
       if (updated.modifiedCount) {
         emitPaymentUpdates(paid._id, paid);
-        notifyPatient(String(paid.patient));
+        notifyPatient(String(paid.patient), "billing");
       }
       res.json({ success: true, paymentApplied: true });
     } catch (error) {

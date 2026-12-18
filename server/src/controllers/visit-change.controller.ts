@@ -146,7 +146,7 @@ export const decide = handle(async (req, res) => {
     const result = await Appointment.findOneAndUpdate(filter, {
       $set: { "change.state": "DECLINED" },
     });
-    if (result) notifyPatient(String(result.patient));
+    if (result) notifyPatient(String(result.patient), "visit");
     res.sendStatus(result ? 200 : 409);
     return;
   }
@@ -252,7 +252,7 @@ export const decide = handle(async (req, res) => {
       throw Error();
     return String(row.patient);
   });
-  notifyPatient(patient);
+  notifyPatient(patient, "visit");
   getIO().emit("appointment_updated", { appointmentId: id });
   res.sendStatus(200);
 });

@@ -22,6 +22,9 @@ export function BroadcastPanel() {
   const { token } = useAuthStore();
   const [targetGroup, setTargetGroup] = useState("EVERYONE");
   const [targetEmail, setTargetEmail] = useState("");
+  const [publishAt, setPublishAt] = useState("");
+  const [discount, setDiscount] = useState("");
+  const [offer, setOffer] = useState(false);
   const [title, setTitle] = useState("");
   const [message, setMessage] = useState("");
   const [isSending, setIsSending] = useState(false);
@@ -67,12 +70,26 @@ export function BroadcastPanel() {
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ title, message, targetGroup, targetEmail }),
+        body: JSON.stringify({
+          title,
+          message,
+          targetGroup,
+          targetEmail,
+          publishAt: publishAt ? new Date(publishAt).toISOString() : undefined,
+          discount:
+            offer && targetGroup === "PATIENTS" && discount
+              ? Number(discount)
+              : undefined,
+          offer: offer && targetGroup === "PATIENTS",
+        }),
       });
 
       const json = await res.json();
       if (res.ok && json.success) {
-        toast.success("Broadcast sent.");
+        toast.success("Broadcast saved.");
+        setOffer(false);
+        setDiscount("");
+        setPublishAt("");
         setTitle("");
         setMessage("");
         setTargetEmail("");
@@ -158,6 +175,40 @@ export function BroadcastPanel() {
             />
           </label>
 
+          <label>
+            Schedule in local time (optional)
+            <input
+              className={fieldClass}
+              type="datetime-local"
+              value={publishAt}
+              onChange={(e) => setPublishAt(e.target.value)}
+            />
+          </label>
+          {targetGroup === "PATIENTS" && (
+            <label>
+              <input
+                type="checkbox"
+                checked={offer}
+                onChange={(e) => setOffer(e.target.checked)}
+              />{" "}
+              Offer for opted-in mobile patients only
+            </label>
+          )}
+          {offer && targetGroup === "PATIENTS" && (
+            <label>
+              Optional booking discount in ₹ · one use per patient within 7 days
+              of publication
+              <input
+                type="number"
+                min={1}
+                max={1000}
+                step={1}
+                value={discount}
+                onChange={(e) => setDiscount(e.target.value)}
+                className={fieldClass}
+              />
+            </label>
+          )}
           <button
             type="submit"
             disabled={isSending}

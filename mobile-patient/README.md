@@ -117,3 +117,13 @@ npm run export -w @healos/mobile-patient
 ```
 
 Server tests use disposable MongoDB and mocked email. Expo exports both native bundles into the ignored `dist/` directory. Before a pilot, exercise cold start, background cover, device lock, force-stop, reinstall, account switching and sign-out offline on actual devices with synthetic data. Verify real delivery with a test mailbox. [Face ID requires an iOS development build](https://docs.expo.dev/versions/latest/sdk/local-authentication/). Native identifiers ending in `.dev` are provisional.
+
+### Private preview 0.4.0-preview.3
+
+Use the updated Express server with `MOBILE_PUSH=on`. Sign in on the signed preview, turn on alerts under Profile and check the **HealOS care alerts** channel in Android notification settings. The phone controls the final sound and vibration. Existing enrolled sessions switch channels when they open the updated app.
+
+- Send a synthetic doctor reply. Verify that the alert identifies the event without showing the message, and that tapping it opens Messages after authentication. Repeat with a report and a payment. Check foreground, background and closed launches.
+- Open the bell to read or mark alerts. The inbox lists the most recent 50 items and expires items after 60 days. Overnight suppression applies to server push from 10 pm to 7 am India time. The daily medicine reminder runs locally in device time. Sign out to clear device reminders.
+- Confirm a visit about an hour ahead. The server checks every minute for confirmed visits starting in 56–60 minutes. A manually scheduled device reminder is independent and can duplicate the automatic reminder.
+- Under Admin → Broadcast, test a scheduled patient announcement. The mobile worker selects active enrolled sessions at dispatch. Broadcast text stays inside the authenticated app. Test a specific recipient and a doctor-only broadcast with separate accounts.
+- Opt in to offers on the bell screen before sending an offer to Patients. Offers only go to opted-in mobile sessions. An optional ₹1–1,000 discount lasts seven days from publication and must be smaller than the consultation fee. Select it when booking. The reservation consumes the discount once, including if cancelled later. Check the resulting invoice and verify that another account cannot redeem it.

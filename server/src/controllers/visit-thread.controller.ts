@@ -275,7 +275,7 @@ export const thread: RequestHandler = async (req, res) => {
           decrypt(old.encrypted, aad(old)) !== text
         )
           return await finish(409);
-      } else if (doctor) notifyPatient(String(visit.patient));
+      } else if (doctor) notifyPatient(String(visit.patient), "message");
     }
     const rows = await VisitMessage.find({ room })
       .sort({ sent: -1, _id: -1 })
@@ -327,7 +327,13 @@ export const notifications: RequestHandler = async (req, res) => {
       await MobileSession.updateOne(
         filter,
         token
-          ? { $set: { pushToken: token, pushRegistration: randomUUID() } }
+          ? {
+              $set: {
+                pushToken: token,
+                pushRegistration: randomUUID(),
+                audible: input.data.audible === true,
+              },
+            }
           : { $unset: { pushToken: 1, pushRegistration: 1 } },
       );
     }

@@ -87,11 +87,11 @@ module.exports = ({ config }) => {
   return {
     ...config,
     name: preview ? "HealOS Test" : config.name,
-    version: preview ? "0.4.0-preview.2" : "0.4.0",
+    version: preview ? "0.4.0-preview.3" : "0.4.0",
     android: {
       ...config.android,
       package: packageName,
-      versionCode: preview ? 5 : 4,
+      versionCode: preview ? 6 : 4,
     },
     plugins: [
       ...config.plugins.filter(

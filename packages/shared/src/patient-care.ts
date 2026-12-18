@@ -59,6 +59,7 @@ export const notificationSettings = z
   .strict();
 export const pushInput = z
   .object({
+    audible: z.literal(true).optional(),
     token: z
       .string()
       .regex(/^Expo(nent)?PushToken\[[\w-]{1,180}\]$/)
@@ -158,3 +159,43 @@ export const photoPreview = z
       .regex(/^\/9j\/[A-Za-z0-9+/]+=*$/),
   })
   .strict();
+
+export const alertKind = z.enum([
+  "update",
+  "message",
+  "report",
+  "billing",
+  "confirmed",
+  "cancelled",
+  "visit",
+  "reminder",
+  "announcement",
+  "offer",
+  "medicine",
+]);
+export type AlertKind = z.infer<typeof alertKind>;
+export const patientInbox = z.object({
+  success: z.literal(true),
+  offers: z.boolean(),
+  quiet: z.boolean(),
+  items: z
+    .array(
+      z.object({
+        id: visitId,
+        kind: alertKind,
+        title: z.string(),
+        body: z.string(),
+        discount: z.number().int().positive().optional(),
+        validUntil: z.string().datetime().optional(),
+        read: z.boolean(),
+        at: z.string().datetime(),
+      }),
+    )
+    .max(50),
+});
+export const inboxChange = z.union([
+  z.object({ audible: z.literal(true) }).strict(),
+  z.object({ quiet: z.boolean() }).strict(),
+  z.object({ read: z.union([visitId, z.literal("all")]) }).strict(),
+  z.object({ offers: z.boolean() }).strict(),
+]);

@@ -70,7 +70,7 @@ export function PatientAlerts({ session }: { session: PatientSession }) {
   return (
     <View style={styles.box}>
       <Text style={styles.copy}>
-        Private reminders for new replies, report releases and visit updates.
+        Alerts for replies, reports, visits, bills and hospital announcements.
         Alerts omit message and visit details.
       </Text>
       <Action

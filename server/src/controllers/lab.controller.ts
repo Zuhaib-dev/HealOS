@@ -858,7 +858,8 @@ export const validateReport = async (req: Request, res: Response) => {
     if (!releasedReport)
       throw new AppError("This report was already released", 409);
 
-    if (releasedReport.patient) notifyPatient(String(releasedReport.patient));
+    if (releasedReport.patient)
+      notifyPatient(String(releasedReport.patient), "report");
     const io = getIO();
     io.to("lab_technician").emit("lab_report_validated", {
       reportId: releasedReport._id,

@@ -1,3 +1,5 @@
+import { Notification } from "../models/notification.model";
+import { dispatchDue } from "../services/mobile-push.service";
 import request from "supertest";
 import app from "../app";
 import { envConfig } from "../config/env";
@@ -142,7 +144,10 @@ it("checks Expo receipts without sending patient data or disabling a newer regis
     expect(JSON.parse(String(init.body))).toEqual([
       {
         to: token,
-        body: "Open HealOS to check for updates.",
+        title: "HealOS",
+        body: "You have a new account update.",
+        sound: "default",
+        data: { kind: "update" },
         ttl: 900,
         channelId: "updates",
       },
@@ -160,4 +165,55 @@ it("checks Expo receipts without sending patient data or disabling a newer regis
   mock.mockResolvedValueOnce(Response.json({ data: [invalid] }));
   await sendPatientAlert(user.id);
   expect(await MobileSession.exists({ pushToken: token })).toBeNull();
+});
+
+it("holds scheduled announcements, keeps broadcast text private and requires opt-in for offers", async () => {
+  envConfig.MOBILE_PUSH = "on";
+  const user = await User.create({
+    name: "Test",
+    email,
+    isEmailVerified: true,
+    role: UserRole.PATIENT,
+  });
+  await PatientProfile.create({ user: user.id, isComplete: true });
+  const session = (await startSession(user))!;
+  const path = "/api/v1/appointments/";
+  await api
+    .put(path + "notifications")
+    .auth(session.token, { type: "bearer" })
+    .send({ token: "ExpoPushToken[alert]" })
+    .expect(200);
+  const mock = jest
+    .spyOn(global, "fetch")
+    .mockImplementation(async () =>
+      Response.json({ data: [{ status: "ok" }] }),
+    );
+  const notice = {
+    title: "Private title",
+    message: "Private body",
+    targetGroup: "PATIENTS",
+    pending: true,
+    sender: user.id,
+    publishAt: new Date(Date.now() + 60000),
+  };
+  await Notification.create(notice);
+  await dispatchDue();
+  expect(mock).not.toHaveBeenCalled();
+  const later = new Date(Date.now() + 120000);
+  await dispatchDue(later);
+  await dispatchDue(later);
+  expect(mock).toHaveBeenCalledTimes(1);
+  expect(JSON.stringify(mock.mock.calls)).not.toContain("Private");
+  await Notification.create({ ...notice, offer: true });
+  await dispatchDue(later);
+  expect(mock).toHaveBeenCalledTimes(1);
+  const inbox = await api
+    .put(path + "inbox")
+    .auth(session.token, { type: "bearer" })
+    .send({ offers: true })
+    .expect(200);
+  expect(inbox.body.items[0].title).toBe(notice.title);
+  await Notification.create({ ...notice, offer: true });
+  await dispatchDue(later);
+  expect(mock).toHaveBeenCalledTimes(2);
 });

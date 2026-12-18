@@ -319,6 +319,34 @@ function Schedule({
   );
   const date = day(today, offset);
   const [offer, setOffer] = useState<Offer>();
+  const [coupons, setCoupons] = useState<
+    { id: string; discount: number; title: string }[]
+  >([]);
+  const [selected, select] = useState<string>();
+  const coupon = coupons.find((c) => c.id === selected);
+  const total = offer?.available
+    ? Math.round((offer.consultationFee - (coupon?.discount ?? 0)) * 100) / 100
+    : 0;
+  const advance = offer?.available ? Math.min(offer.advance ?? 0, total) : 0;
+  useEffect(() => {
+    let active = true;
+    void session
+      .inbox()
+      .then((data) => {
+        if (active)
+          setCoupons(
+            data.items.flatMap((i) =>
+              i.discount
+                ? [{ id: i.id, discount: i.discount, title: i.title }]
+                : [],
+            ),
+          );
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [session]);
   const [reason, setReason] = useState("");
   const [attempt, retry] = useState(0);
   const [error, setError] = useState("");
@@ -367,6 +395,7 @@ function Schedule({
     setError("");
     notify("");
     void feedback("select");
+    select(undefined);
     setOffset(i);
   }
   async function submit() {
@@ -385,10 +414,11 @@ function Schedule({
           doctorId: doctor._id,
           date,
           expectedSlot: offer.nextSlot,
-          expectedFee: offer.consultationFee,
+          expectedFee: total,
+          ...(coupon ? { coupon: coupon.id } : {}),
           reason,
           ...(mode !== "CASH" && offer.advance
-            ? { online: { type: mode, advance: offer.advance } }
+            ? { online: { type: mode, advance } }
             : {}),
         },
         offer.key,
@@ -405,6 +435,7 @@ function Schedule({
         return;
       }
       if (e instanceof AuthError && [400, 404, 409].includes(e.status)) {
+        select(undefined);
         freeze(false);
         setOffer(undefined);
         notify(
@@ -429,14 +460,14 @@ function Schedule({
           {clinicDate(receipt.date)} · {clinicTime(receipt.timeSlot)} IST
         </Text>
         <Text style={s.copy}>
-          Booking is confirmed after the ₹{offer.advance} advance is captured.
-          Reopen Book a visit to resume if you leave checkout.
+          Booking is confirmed after the ₹{advance} advance is captured. Reopen
+          Book a visit to resume if you leave checkout.
         </Text>
         <InvoiceCheckout
           advance
           session={session}
           id={receipt.id}
-          due={Math.round(offer.advance * 100)}
+          due={Math.round(advance * 100)}
           refresh={() => open(receipt.id)}
         />
       </Page>
@@ -546,10 +577,32 @@ function Schedule({
             <Text style={s.gold}>Estimated first opening</Text>
             <Text style={s.big}>{clinicTime(offer.nextSlot)} IST</Text>
             <Text style={s.white}>
-              {offer.slotsRemaining} left · ₹{offer.consultationFee} at the
-              clinic
+              {offer.slotsRemaining} left · ₹{total} at the clinic
             </Text>
           </View>
+          {coupons
+            .filter((c) => c.discount < offer.consultationFee)
+            .map((c) => (
+              <Action
+                key={c.id}
+                secondary={selected !== c.id}
+                disabled={busy || uncertain}
+                label={
+                  (selected === c.id ? "Remove" : "Apply") +
+                  " ₹" +
+                  c.discount +
+                  " off · " +
+                  c.title
+                }
+                onPress={() => select(selected === c.id ? undefined : c.id)}
+              />
+            ))}
+          {coupon && (
+            <Text style={s.copy}>
+              One use. Reserving this slot uses the discount, even if you later
+              cancel.
+            </Text>
+          )}
           {canUseNativeCheckout && Boolean(offer.advance) && (
             <View style={s.row}>
               <Action

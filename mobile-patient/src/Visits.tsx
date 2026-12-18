@@ -1,3 +1,5 @@
+import { AlertInbox, useAlertTap } from "./AlertInbox";
+
 import { MessageVisits } from "./MessageVisits";
 import { NativeCall } from "./NativeCall";
 import { VisitTools } from "./VisitTools";
@@ -16,6 +18,7 @@ import {
   View,
 } from "react-native";
 import type {
+  AlertKind,
   LibraryKind,
   Visit,
   VisitDetail,
@@ -74,7 +77,7 @@ export function Visits({
   const { compactTabs } = patientLayout(width, fontScale);
   const bookingBack = useRef<(() => boolean) | null>(null);
   const [tool, setTool] = useState<
-    "booking" | "profile" | "messages" | "vitals"
+    "inbox" | "booking" | "profile" | "messages" | "vitals"
   >();
   const expire = useCallback(
     () => exit(false, "Session expired. Please sign in again."),
@@ -87,6 +90,29 @@ export function Visits({
   useEffect(() => {
     if (!covered && !call) return session.watchUpdates();
   }, [covered, call, session]);
+  const routeAlert = useCallback((event: AlertKind) => {
+    open(undefined);
+    setTool(undefined);
+    if (event === "message") setTool("messages");
+    else if (
+      event === "report" ||
+      event === "billing" ||
+      event === "medicine"
+    ) {
+      setTab("records");
+      setKind(
+        event === "report"
+          ? "reports"
+          : event === "medicine"
+            ? "medications"
+            : "bills",
+      );
+    } else if (event === "cancelled") setTab("history");
+    else if (["reminder", "visit", "confirmed"].includes(event))
+      setTab("upcoming");
+    else setTool("inbox");
+  }, []);
+  useAlertTap(session, covered || !!call || !!tool || !!id, routeAlert);
   const endCall = useCallback(() => setCall(undefined), []);
   useEffect(() => {
     const subscription = BackHandler.addEventListener(
@@ -167,6 +193,16 @@ export function Visits({
         {!id && !tool && (
           <Pressable
             accessibilityRole="button"
+            accessibilityLabel="Notifications"
+            style={s.accountButton}
+            onPress={() => setTool("inbox")}
+          >
+            <Icon name="bell" size={23} />
+          </Pressable>
+        )}
+        {!id && !tool && (
+          <Pressable
+            accessibilityRole="button"
             accessibilityLabel="My profile"
             onPress={() => {
               void feedback("select");
@@ -178,7 +214,9 @@ export function Visits({
           </Pressable>
         )}
       </View>
-      {tool === "booking" ? (
+      {tool === "inbox" ? (
+        <AlertInbox session={session} go={routeAlert} expire={expire} />
+      ) : tool === "booking" ? (
         <BookVisit
           backRef={bookingBack}
           session={session}

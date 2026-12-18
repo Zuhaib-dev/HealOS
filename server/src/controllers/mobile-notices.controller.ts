@@ -19,6 +19,11 @@ export const readNotices: RequestHandler = async (req, res) => {
     return;
   }
   const filter = {
+    offer: { $ne: true },
+    $or: [
+      { publishAt: { $exists: false } },
+      { publishAt: { $lte: new Date() } },
+    ],
     targetGroup: { $in: ["EVERYONE", "PATIENTS"] },
     targetEmail: { $in: [null, ""] },
   };

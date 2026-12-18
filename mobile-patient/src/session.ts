@@ -22,6 +22,8 @@ import {
   messageInput,
   visitThread,
   notificationSettings,
+  patientInbox,
+  inboxChange,
   pushInput,
   changeResponse,
   changeInput,
@@ -595,12 +597,29 @@ export class PatientSession {
     if (data.id !== id) throw new AuthError(502);
     return data;
   }
+  async useAlertChannel() {
+    await this.write("/appointments/inbox", { audible: true }, "PUT");
+  }
+  async inbox(
+    change?: { quiet: boolean } | { offers: boolean } | { read: string },
+  ) {
+    const path = "/appointments/inbox";
+    return patientInbox.parse(
+      change
+        ? await this.write(path, inboxChange.parse(change), "PUT")
+        : await this.read(path),
+    );
+  }
   async notifications(token?: string | null) {
     const path = "/appointments/notifications";
     return notificationSettings.parse(
       token === undefined
         ? await this.read(path)
-        : await this.write(path, pushInput.parse({ token }), "PUT"),
+        : await this.write(
+            path,
+            pushInput.parse({ token, audible: true }),
+            "PUT",
+          ),
     );
   }
   async checkoutMode(signal?: AbortSignal) {

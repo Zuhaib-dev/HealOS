@@ -15,7 +15,7 @@ export function clearInterruptedExports() {
     for (const entry of Paths.cache.list()) {
       if (
         entry instanceof File &&
-        /^healos-export-\d+\.(pdf|png|jpeg)$/.test(entry.name)
+        /^healos-export-\d+\.(pdf|png|jpeg|ics)$/.test(entry.name)
       )
         entry.delete();
     }

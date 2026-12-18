@@ -42,3 +42,34 @@ export function doctor(visit: Visit) {
     ? visit.doctorName
     : "Dr. " + visit.doctorName;
 }
+
+// Clinic wall times use India time. Leave identifying information out of shared calendars.
+export function calendarEvent(
+  visit: Pick<Visit, "date" | "timeSlot" | "slotEndTime">,
+  now = new Date(),
+) {
+  const parse = (time: string) =>
+    Date.parse(visit.date + "T" + time + ":00+05:30");
+  const format = (date: Date) =>
+    date.toISOString().replace(/[-:]/g, "").slice(0, 15) + "Z";
+  const start = parse(visit.timeSlot);
+  const end = visit.slotEndTime ? parse(visit.slotEndTime) : undefined;
+  const stamp = format(new Date(start));
+  return [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//HealOS//Patient//EN",
+    "BEGIN:VEVENT",
+    "UID:" + stamp + "@appointments.healos",
+    "DTSTAMP:" + format(now),
+    "DTSTART:" + stamp,
+    ...(end !== undefined && end > start
+      ? ["DTEND:" + format(new Date(end))]
+      : []),
+    "SUMMARY:Appointment",
+    "CLASS:PRIVATE",
+    "END:VEVENT",
+    "END:VCALENDAR",
+    "",
+  ].join("\r\n");
+}

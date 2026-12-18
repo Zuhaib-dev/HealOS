@@ -2,5 +2,13 @@ const expo = require("eslint-config-expo/flat");
 
 module.exports = [
   ...expo,
-  { ignores: ["dist/**", ".expo/**", "android/**", "ios/**"] },
+  {
+    ignores: [
+      "heal-os-patient-app-design/**",
+      "dist/**",
+      ".expo/**",
+      "android/**",
+      "ios/**",
+    ],
+  },
 ];

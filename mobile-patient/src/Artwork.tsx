@@ -1,3 +1,4 @@
+import fingerprint from "lucide-react-native/icons/fingerprint-pattern";
 import uploadIcon from "lucide-react-native/icons/upload";
 import downloadIcon from "lucide-react-native/icons/download";
 import editIcon from "lucide-react-native/icons/pencil-line";
@@ -45,7 +46,7 @@ export function HealOSMark() {
     <Svg width={42} height={42} viewBox="0 0 48 48" accessible={false}>
       <Path
         d="M16 2H32Q46 2 46 16V32Q46 46 32 46H16Q2 46 2 32V16Q2 2 16 2"
-        fill={color.deep}
+        fill={color.accent}
       />
       <Path
         d="M24 39C20 35 8 27 8 19C8 10 19 8 24 15C29 8 40 10 40 19C40 27 28 35 24 39"
@@ -141,6 +142,7 @@ export function RecordFolder() {
   );
 }
 const icons = {
+  fingerprint,
   upload: uploadIcon,
   download: downloadIcon,
   edit: editIcon,

@@ -1,3 +1,4 @@
+import Svg, { Circle, Polyline } from "react-native-svg";
 import { useState, useEffect } from "react";
 import {
   View,
@@ -201,7 +202,10 @@ export function HealthSummary({
     >
       <View style={s.row}>
         <Icon name="vitals" />
-        <Text style={[typography.section, s.fill]}>Health snapshot</Text>
+        <View style={s.fill}>
+          <Text style={typography.eyebrow}>YOUR HEALTH</Text>
+          <Text style={typography.section}>Latest readings</Text>
+        </View>
         <Icon name="arrow" />
       </View>
       {latest ? (
@@ -231,6 +235,72 @@ export function HealthSummary({
         </Text>
       )}
     </Pressable>
+  );
+}
+function PulseTrend({ readings }: { readings: Overview["vitals"] }) {
+  const points = readings
+    .flatMap((r) =>
+      typeof r.heartRate === "number"
+        ? [
+            {
+              pulse: r.heartRate,
+              date: new Date(r.createdAt).toLocaleDateString("en-IN", {
+                day: "numeric",
+                month: "short",
+                timeZone: "Asia/Kolkata",
+              }),
+            },
+          ]
+        : [],
+    )
+    .reverse();
+  if (points.length < 2) return null;
+  const rates = points.map((p) => p.pulse);
+  const min = Math.min(...rates) - 5,
+    max = Math.max(...rates) + 5;
+  const coords = rates.map((v, i) => ({
+    x: 6 + (288 * i) / (rates.length - 1),
+    y: 6 + (68 * (max - v)) / (max - min),
+  }));
+  return (
+    <View style={[s.summary, { backgroundColor: color.pale }]}>
+      <Text style={typography.eyebrow}>
+        PULSE · LAST {rates.length} READINGS
+      </Text>
+      <Text style={typography.amount}>{rates.at(-1)} bpm</Text>
+      <Svg
+        width="100%"
+        height={86}
+        viewBox="0 0 300 80"
+        accessible
+        accessibilityLabel={points
+          .map((p) => p.date + " " + p.pulse + " bpm")
+          .join(", ")}
+      >
+        <Polyline
+          points={coords.map((p) => p.x + "," + p.y).join(" ")}
+          fill="none"
+          stroke={color.accent}
+          strokeWidth={2.5}
+          strokeLinejoin="round"
+        />
+        {coords.map((p, i) => (
+          <Circle
+            key={i}
+            cx={p.x}
+            cy={p.y}
+            r={3.5}
+            fill={color.surface}
+            stroke={color.accent}
+            strokeWidth={2}
+          />
+        ))}
+      </Svg>
+      <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+        <Text style={typography.caption}>{points[0]?.date}</Text>
+        <Text style={typography.caption}>{points.at(-1)?.date}</Text>
+      </View>
+    </View>
   );
 }
 function Measurements({
@@ -278,7 +348,8 @@ export function Health({
       contentContainerStyle={s.page}
       refreshControl={<RefreshControl refreshing={false} onRefresh={reload} />}
     >
-      <Text style={typography.title}>My health</Text>
+      <Text style={typography.eyebrow}>YOUR HEALTH</Text>
+      <Text style={typography.title}>Health overview</Text>
       {failed ? (
         <Action label="Retry loading measurements" onPress={reload} />
       ) : !data ? (
@@ -286,6 +357,7 @@ export function Health({
       ) : null}
       {data && (
         <>
+          <PulseTrend readings={data.vitals} />
           {data.followUps.map((item, index) => (
             <View key={index} style={s.summary}>
               <Text style={typography.eyebrow}>FOLLOW-UP RECOMMENDED</Text>

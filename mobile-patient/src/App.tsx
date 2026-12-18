@@ -9,7 +9,13 @@ import { clearInterruptedExports } from "./Documents";
 import { clearReminder } from "./VisitTools";
 import { Reveal } from "./Motion";
 import { color, layout, typography } from "./theme";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from "react";
 import {
   AppState,
   KeyboardAvoidingView,
@@ -43,7 +49,11 @@ const origin = apiOrigin(process.env.EXPO_PUBLIC_API_ORIGIN, __DEV__);
 const idleLimit = 5 * 60_000;
 
 const screens = {
-  login: ["Sign in", "Access your visits, messages and records.", "Sign in"],
+  login: [
+    "Welcome to HealOS",
+    "Your appointments, records and care team in one place.",
+    "Sign in with email",
+  ],
   register: [
     "Create an account",
     "We’ll send a verification code to your email.",
@@ -70,9 +80,9 @@ const screens = {
     "Save profile",
   ],
   locked: [
-    "Session locked",
-    "Confirm your identity on this device to continue.",
-    "Unlock",
+    "Welcome back",
+    "Use your fingerprint, face or device passcode to open your private health records.",
+    "Unlock HealOS",
   ],
   help: [
     "Check connection",
@@ -147,6 +157,7 @@ function PatientApp() {
   }, []);
   const operation = useRef(0);
   const working = useRef(false);
+  const prompted = useRef(false);
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const authenticated = screen === "ready" || screen === "onboard";
 
@@ -269,6 +280,7 @@ function PatientApp() {
   }
 
   async function submit(resend = false, google = false) {
+    if (screen === "locked") prompted.current = true;
     if (working.current) return;
     if (screen === "ready") return;
     if (!origin) {
@@ -295,7 +307,7 @@ function PatientApp() {
       }
       if (screen === "locked") {
         if (!(await verifyDevice())) {
-          setError("Unlock cancelled. Try again or sign out.");
+          setError("Try again or sign in with your account password.");
           return;
         }
         if (id !== operation.current) return;
@@ -435,6 +447,21 @@ function PatientApp() {
   useEffect(() => {
     if (ready) SplashScreen.hide();
   }, [ready]);
+  // A fresh lock gets one prompt. Cancelling or backgrounding the native sheet must not reopen it.
+  const promptUnlock = useEffectEvent(() => {
+    void submit();
+  });
+  useEffect(() => {
+    if (screen !== "locked") {
+      prompted.current = false;
+      return;
+    }
+    if (!ready || covered || prompted.current) return;
+    const timer = setTimeout(() => {
+      if (!prompted.current) promptUnlock();
+    }, 280);
+    return () => clearTimeout(timer);
+  }, [screen, covered, ready]);
   if (!ready)
     return (
       <View style={styles.launch}>
@@ -477,7 +504,9 @@ function PatientApp() {
               <HealOSMark />
             </View>
             <View style={styles.brandLabels}>
-              <Text style={styles.brand}>HealOS</Text>
+              <Text style={styles.brand}>
+                HealOS<Text style={{ color: color.ochre }}>.</Text>
+              </Text>
               <Text style={styles.label}>
                 {process.env.EXPO_PUBLIC_PRIVATE_TEST === "1"
                   ? "Private test · Synthetic data only"
@@ -489,14 +518,14 @@ function PatientApp() {
             <Reveal style={styles.body} key={screen}>
               <View style={styles.authIntro}>
                 {screen === "login" ? (
-                  <View style={styles.row}>
+                  <>
+                    <View style={{ height: 98, width: "100%" }}>
+                      <Hospital />
+                    </View>
                     <Text style={styles.heading} accessibilityRole="header">
                       {heading}
                     </Text>
-                    <View style={{ width: 120, height: 62 }}>
-                      <Hospital />
-                    </View>
-                  </View>
+                  </>
                 ) : (
                   <>
                     <View style={styles.authIcon}>
@@ -505,10 +534,10 @@ function PatientApp() {
                           screen === "help"
                             ? "refresh"
                             : screen === "locked"
-                              ? "shield"
+                              ? "fingerprint"
                               : "profile"
                         }
-                        size={25}
+                        size={screen === "locked" ? 40 : 25}
                       />
                     </View>
                     <Text accessibilityRole="header" style={styles.heading}>
@@ -518,6 +547,45 @@ function PatientApp() {
                 )}
                 <Text style={styles.description}>{description}</Text>
               </View>
+              {(screen === "login" || screen === "verify") && (
+                <View
+                  style={[
+                    styles.row,
+                    {
+                      backgroundColor: color.pale,
+                      padding: 12,
+                      borderRadius: layout.radius,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.small, styles.flex]}>
+                    <Text style={styles.bold}>Use device unlock next time</Text>
+                    {"\n"}Only on your own phone.
+                  </Text>
+                  <Switch
+                    accessibilityLabel="Remember me with device unlock"
+                    value={remember}
+                    onValueChange={setRemember}
+                    disabled={busy}
+                    trackColor={{ true: color.accent }}
+                  />
+                </View>
+              )}
+              {screen === "login" && canUseGoogle && (
+                <>
+                  <Action
+                    secondary
+                    disabled={busy}
+                    label="Continue with Google"
+                    onPress={() => void submit(false, true)}
+                  />
+                  <View style={styles.row}>
+                    <View style={styles.rule} />
+                    <Text style={typography.caption}>or use email</Text>
+                    <View style={styles.rule} />
+                  </View>
+                </>
+              )}
               <View style={styles.fields} key={screen}>
                 {screen === "register" && (
                   <Field
@@ -598,21 +666,6 @@ function PatientApp() {
                     />
                   </>
                 )}
-                {(screen === "login" || screen === "verify") && (
-                  <View style={styles.row}>
-                    <Text style={[styles.small, styles.flex]}>
-                      <Text style={styles.bold}>Remember me</Text>
-                      {"\n"}Use device unlock next time.
-                    </Text>
-                    <Switch
-                      accessibilityLabel="Remember me with device unlock"
-                      value={remember}
-                      onValueChange={setRemember}
-                      disabled={busy}
-                      trackColor={{ true: color.accent }}
-                    />
-                  </View>
-                )}
               </View>
               {Boolean(error) && (
                 <Text
@@ -629,18 +682,11 @@ function PatientApp() {
                 </Text>
               )}
               <Action
+                icon={screen === "locked" ? "fingerprint" : undefined}
                 label={action}
                 busy={busy}
                 onPress={() => void submit()}
               />
-              {screen === "login" && canUseGoogle && (
-                <Action
-                  secondary
-                  disabled={busy}
-                  label="Continue with Google"
-                  onPress={() => void submit(false, true)}
-                />
-              )}
               {hasCode && (
                 <Action
                   secondary
@@ -677,9 +723,11 @@ function PatientApp() {
                   secondary
                   disabled={busy}
                   label={
-                    authenticated || screen === "locked"
-                      ? "Sign out"
-                      : "Back to sign in"
+                    screen === "locked"
+                      ? "Sign in with password or another account"
+                      : authenticated
+                        ? "Sign out"
+                        : "Back to sign in"
                   }
                   onPress={() =>
                     authenticated || screen === "locked" ? exit() : go("login")
@@ -759,25 +807,22 @@ const styles = StyleSheet.create({
   },
   brandLabels: { minWidth: 0, flex: 1 },
   body: { paddingTop: 18, paddingBottom: 24, gap: 12 },
+  rule: { flex: 1, height: 1, backgroundColor: color.line },
   authIntro: {
+    alignItems: "center",
     gap: 7,
-    padding: 18,
-    paddingBottom: 19,
-    backgroundColor: color.surface,
-    borderColor: color.line,
-    borderWidth: 1,
-    borderRadius: layout.panelRadius,
+    paddingVertical: 12,
   },
   authIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: 14,
+    width: 76,
+    height: 76,
+    borderRadius: 38,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: color.pale,
   },
-  heading: typography.title,
-  description: typography.caption,
+  heading: { ...typography.title, textAlign: "center" },
+  description: { ...typography.caption, textAlign: "center", maxWidth: 310 },
   fields: { gap: 16, marginVertical: 8 },
   row: {
     flexDirection: "row",

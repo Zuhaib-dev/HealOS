@@ -39,6 +39,8 @@ export async function verifyDevice() {
     promptMessage: "Unlock HealOS Patient",
     biometricsSecurityLevel: "strong",
     cancelLabel: "Cancel",
+    disableDeviceFallback: false,
+    fallbackLabel: "Use device passcode",
   });
   return result.success;
 }

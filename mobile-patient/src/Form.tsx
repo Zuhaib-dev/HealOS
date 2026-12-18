@@ -96,7 +96,7 @@ export function Action({
         onPress={onPress}
         style={({ pressed }) => [
           styles.action,
-          !secondary && styles.primary,
+          secondary ? styles.outline : styles.primary,
           tone === "danger" &&
             (secondary ? styles.dangerOutline : styles.danger),
           (pressed || disabled) && styles.dim,
@@ -168,7 +168,7 @@ const styles = StyleSheet.create({
   action: {
     flexDirection: "row",
     gap: 8,
-    borderRadius: 16,
+    borderRadius: 13,
     overflow: "hidden",
     justifyContent: "center",
     alignItems: "center",
@@ -177,11 +177,16 @@ const styles = StyleSheet.create({
     minWidth: 48,
     maxWidth: "100%",
   },
+  outline: {
+    backgroundColor: color.surface,
+    borderWidth: 1,
+    borderColor: color.line,
+  },
   primary: {
     backgroundColor: color.accent,
     minHeight: 54,
     padding: 14,
-    borderRadius: 16,
+    borderRadius: 13,
   },
   primaryText: {
     color: color.inverse,

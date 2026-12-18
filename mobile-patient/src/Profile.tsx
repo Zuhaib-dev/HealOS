@@ -237,7 +237,9 @@ export function Profile({
   session,
   expire,
   signOut,
+  onEditing,
 }: {
+  onEditing: (value: boolean) => void;
   session: PatientSession;
   expire: () => void;
   signOut: () => void;
@@ -246,6 +248,8 @@ export function Profile({
   const [linked, setLinked] = useState(false);
   const [profile, set] = useState<Chart>();
   const [failed, fail] = useState(false);
+  const [card, setCard] = useState<string>();
+  const [showing, show] = useState(false);
   const [editing, edit] = useState(false);
   const [saved, confirm] = useState(false);
   const [attempt, retry] = useState(0);
@@ -264,7 +268,12 @@ export function Profile({
       });
     return () => controller.abort();
   }, [attempt, session, expire]);
+  useEffect(() => {
+    onEditing(editing);
+    return () => onEditing(false);
+  }, [editing, onEditing]);
   function mode(next: boolean) {
+    setCard(undefined);
     edit(next);
     confirm(false);
     scroll.current?.scrollTo({ y: 0, animated: false });
@@ -289,8 +298,9 @@ export function Profile({
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={s.page}
       >
+        <Text style={typography.eyebrow}>ACCOUNT & SECURITY</Text>
         <Text style={typography.title}>
-          {editing ? "Edit profile" : "My profile"}
+          {editing ? "Edit profile" : "Your profile"}
         </Text>
         {failed ? (
           <Action label="Retry loading profile" onPress={reload} />
@@ -312,26 +322,79 @@ export function Profile({
         ) : (
           <>
             <Reveal style={s.hero}>
-              <View style={s.initials}>
-                <Text style={typography.section}>
-                  {p.name
-                    .trim()
-                    .split(/\s+/)
-                    .slice(0, 2)
-                    .map((word) => word.charAt(0))
-                    .join("")
-                    .toUpperCase()}
-                </Text>
+              <View
+                style={{ flexDirection: "row", alignItems: "center", gap: 14 }}
+              >
+                <View style={s.initials}>
+                  <Text style={typography.section}>
+                    {p.name
+                      .trim()
+                      .split(/\s+/)
+                      .slice(0, 2)
+                      .map((word) => word.charAt(0))
+                      .join("")
+                      .toUpperCase()}
+                  </Text>
+                </View>
+                <View style={s.fill}>
+                  <Text style={typography.section}>{p.name}</Text>
+                  <Text style={typography.caption}>Patient</Text>
+                </View>
               </View>
-              <Text style={[typography.section, s.white]}>{p.name}</Text>
-              <Text style={[typography.body, s.white]}>{p.email}</Text>
-              {!!p.phone && (
-                <Text style={[typography.body, s.white]}>{p.phone}</Text>
-              )}
-              {!!p.bio && (
-                <Text style={[typography.body, s.white]}>{p.bio}</Text>
-              )}
+              <Text style={typography.body}>{p.email}</Text>
+              {!!p.phone && <Text style={typography.body}>{p.phone}</Text>}
+              {!!p.bio && <Text style={typography.body}>{p.bio}</Text>}
             </Reveal>
+            <Action
+              secondary
+              icon="profile"
+              busy={showing}
+              label={card ? "Hide patient card" : "Show digital patient card"}
+              onPress={async () => {
+                if (card) {
+                  setCard(undefined);
+                  return;
+                }
+                show(true);
+                try {
+                  const account = await session.me();
+                  setCard(account.id);
+                } catch (e) {
+                  if (e instanceof AuthError && e.status === 401) expire();
+                  else
+                    Alert.alert(
+                      "Couldn’t load your patient card",
+                      "Try again when connected.",
+                    );
+                } finally {
+                  show(false);
+                }
+              }}
+            />
+            {card && (
+              <Reveal
+                style={{
+                  backgroundColor: color.deep,
+                  borderRadius: layout.panelRadius,
+                  padding: 20,
+                  gap: 8,
+                }}
+              >
+                <Text style={[typography.eyebrow, { color: color.mint }]}>
+                  HEALOS · PATIENT CARD
+                </Text>
+                <Text style={[typography.section, s.white]}>{p.name}</Text>
+                <Text style={[typography.caption, { color: color.light }]}>
+                  HealOS account ID
+                </Text>
+                <Text style={[typography.label, s.white]}>{card}</Text>
+                {p.dob && (
+                  <Text style={[typography.body, s.white]}>
+                    Date of birth · {p.dob}
+                  </Text>
+                )}
+              </Reveal>
+            )}
             {saved && (
               <Text accessibilityLiveRegion="polite" style={typography.label}>
                 Profile updated
@@ -454,7 +517,9 @@ const s = StyleSheet.create({
   },
   line: { gap: 3, paddingTop: 10, borderTopWidth: 1, borderColor: color.line },
   hero: {
-    backgroundColor: color.deep,
+    borderColor: color.line,
+    borderWidth: 1,
+    backgroundColor: color.surface,
     borderRadius: layout.panelRadius,
     padding: 22,
     gap: 6,

@@ -137,8 +137,9 @@ function Reader({
   const { stackFilters } = patientLayout(width, fontScale);
   const header = (
     <Reveal style={s.stack} key={id ?? kind}>
+      {!id && <Text style={typography.eyebrow}>YOUR HEALTH LIBRARY</Text>}
       <Text style={s.heading} accessibilityRole="header">
-        {id ? labels[kind] : "My records"}
+        {id ? labels[kind] : "Medical records"}
       </Text>
       {!id && (
         <View style={s.wrap}>

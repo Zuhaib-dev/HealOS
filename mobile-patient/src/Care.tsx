@@ -4,7 +4,7 @@ import { Reveal } from "./Motion";
 import { Icon } from "./Artwork";
 import { PortalAction } from "./VisitTools";
 import { feedback } from "./feedback";
-import { color, layout, patientLayout, typography } from "./theme";
+import { initials, color, layout, patientLayout, typography } from "./theme";
 import {
   useEffect,
   useRef,
@@ -58,9 +58,11 @@ function ErrorText({ message }: { message: string }) {
   ) : null;
 }
 function Page({
+  step,
   title,
   children,
 }: {
+  step?: number;
   title: string;
   children: React.ReactNode;
 }) {
@@ -70,10 +72,29 @@ function Page({
       behavior={Platform.OS === "ios" ? "padding" : "height"}
     >
       <ScrollView
+        key={title}
         contentContainerStyle={s.page}
         keyboardShouldPersistTaps="handled"
       >
         <Reveal style={s.pageBody}>
+          {!!step && (
+            <View style={{ gap: 10 }}>
+              <Text style={typography.eyebrow}>BOOK A VISIT · {step} OF 3</Text>
+              <View style={{ flexDirection: "row", gap: 6 }}>
+                {[1, 2, 3].map((i) => (
+                  <View
+                    key={i}
+                    style={{
+                      flex: 1,
+                      height: 4,
+                      borderRadius: 4,
+                      backgroundColor: i <= step ? color.accent : color.line,
+                    }}
+                  />
+                ))}
+              </View>
+            </View>
+          )}
           <Text accessibilityRole="header" style={s.heading}>
             {title}
           </Text>
@@ -134,7 +155,7 @@ export function BookVisit({
           .includes(query.trim().toLowerCase()),
     ) ?? [];
   return (
-    <Page title="Book a visit">
+    <Page step={1} title="Find the right care">
       <Text style={s.copy}>
         Choose your doctor and date to see available visit and payment options.
       </Text>
@@ -228,17 +249,20 @@ export function BookVisit({
             >
               <View style={s.clinician}>
                 <View style={s.avatar}>
-                  <Icon name="profile" size={24} />
+                  <Text style={typography.section}>{initials(d.name)}</Text>
                 </View>
                 <View style={s.grow}>
                   <Text style={s.name}>{d.name}</Text>
                   <Text style={s.copy}>{d.specialization}</Text>
                 </View>
-                <Icon name="arrow" size={18} />
+                <Icon name="doctor" size={21} />
               </View>
               <View style={s.fee}>
                 <Text style={s.copy}>₹{d.consultationFee} at clinic</Text>
-                <Text style={s.link}>Check dates</Text>
+                <View style={s.clinician}>
+                  <Text style={s.link}>Check dates</Text>
+                  <Icon name="forward" size={17} />
+                </View>
               </View>
             </Pressable>
           ))}
@@ -352,6 +376,7 @@ function Schedule({
   const [error, setError] = useState("");
   const [notice, notify] = useState("");
   const [busy, setBusy] = useState(false);
+  const [review, setReview] = useState(false);
   const [uncertain, freeze] = useState(false);
   const [receipt, confirm] =
     useState<Awaited<ReturnType<PatientSession["book"]>>>();
@@ -363,10 +388,14 @@ function Schedule({
     () => () => {
       if (submitting.current) return true;
       if (receipt || uncertain) return false;
+      if (review) {
+        setReview(false);
+        return true;
+      }
       change();
       return true;
     },
-    [change, receipt, uncertain],
+    [change, receipt, uncertain, review],
   );
   useEffect(() => {
     alive.current = true;
@@ -404,6 +433,12 @@ function Schedule({
       setError("Enter at least three characters for your visit reason.");
       return;
     }
+    if (!review) {
+      setError("");
+      setReview(true);
+      void feedback("select");
+      return;
+    }
     submitting.current = true;
     setBusy(true);
     setError("");
@@ -437,6 +472,7 @@ function Schedule({
       if (e instanceof AuthError && [400, 404, 409].includes(e.status)) {
         select(undefined);
         freeze(false);
+        setReview(false);
         setOffer(undefined);
         notify(
           "The offer changed. Review the latest availability before booking.",
@@ -491,9 +527,83 @@ function Schedule({
         <Action label="View appointment" onPress={() => open(receipt.id)} />
       </Page>
     );
+  if (review && offer?.available) {
+    const online = mode !== "CASH" && advance > 0;
+    const rows = [
+      ["Date", clinicDate(date)],
+      ["Clinic time", clinicTime(offer.nextSlot) + " IST"],
+      [
+        "Visit",
+        online && mode === "TELECONSULT" ? "Video consultation" : "In person",
+      ],
+      ["Consultation", "₹" + offer.consultationFee],
+      ...(coupon ? [["Discount", "−₹" + coupon.discount]] : []),
+      ["Total", "₹" + total],
+      ...(online
+        ? [
+            ["Advance at checkout", "₹" + advance],
+            [
+              "Remaining",
+              "₹" + (Math.round(total * 100) - Math.round(advance * 100)) / 100,
+            ],
+          ]
+        : [["Payment", "At the clinic"]]),
+    ];
+    return (
+      <Page step={3} title="Review your visit">
+        <View style={[s.card, { backgroundColor: color.pale }]}>
+          <View style={s.clinician}>
+            <View style={s.avatar}>
+              <Text style={typography.section}>{initials(doctor.name)}</Text>
+            </View>
+            <View style={s.grow}>
+              <Text style={s.name}>{doctor.name}</Text>
+              <Text style={s.copy}>{doctor.specialization}</Text>
+            </View>
+          </View>
+          {rows.map(([label, value]) => (
+            <View key={label} style={s.fee}>
+              <Text style={typography.caption}>{label}</Text>
+              <Text style={typography.label}>{value}</Text>
+            </View>
+          ))}
+        </View>
+        <View style={s.card}>
+          <Text style={typography.eyebrow}>REASON FOR VISIT</Text>
+          <Text style={typography.body}>{reason.trim()}</Text>
+        </View>
+        <Text style={typography.caption}>
+          {online
+            ? "Reserve this slot first. You’ll review the advance before paying."
+            : "The clinic will confirm your booking. Contact reception for cancellations."}
+        </Text>
+        <ErrorText message={error} />
+        <Action
+          label={
+            uncertain
+              ? "Retry same booking"
+              : online
+                ? "Reserve and continue"
+                : "Confirm booking"
+          }
+          icon="ok"
+          busy={busy}
+          onPress={() => void submit()}
+        />
+        {!uncertain && (
+          <Action
+            label="Edit visit"
+            secondary
+            disabled={busy}
+            onPress={() => setReview(false)}
+          />
+        )}
+      </Page>
+    );
+  }
   const week = Math.floor(offset / 7) * 7;
   return (
-    <Page title="Choose a date">
+    <Page step={2} title="Choose a date">
       <View style={s.clinician}>
         <View style={s.grow}>
           <Text style={s.name}>{doctor.name}</Text>
@@ -574,10 +684,10 @@ function Schedule({
       ) : (
         <>
           <View style={s.hero}>
-            <Text style={s.gold}>Estimated first opening</Text>
+            <Text style={s.gold}>Earliest available slot</Text>
             <Text style={s.big}>{clinicTime(offer.nextSlot)} IST</Text>
             <Text style={s.white}>
-              {offer.slotsRemaining} left · ₹{total} at the clinic
+              {offer.slotsRemaining} left · ₹{total} consultation fee
             </Text>
           </View>
           {coupons
@@ -645,13 +755,8 @@ function Schedule({
       <ErrorText message={error} />
       {offer?.available && (
         <Action
-          label={
-            uncertain
-              ? "Retry same booking"
-              : mode !== "CASH" && offer.advance
-                ? "Reserve and review advance"
-                : "Book and pay at clinic"
-          }
+          label="Review visit"
+          icon="forward"
           busy={busy}
           onPress={() => void submit()}
         />
@@ -665,7 +770,7 @@ const s = StyleSheet.create({
   avatar: {
     width: 48,
     height: 48,
-    borderRadius: 24,
+    borderRadius: 15,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: color.mint,
@@ -708,7 +813,8 @@ const s = StyleSheet.create({
   day: {
     borderColor: color.field,
     borderWidth: 1,
-    minHeight: 72,
+    backgroundColor: color.surface,
+    minHeight: 64,
     minWidth: layout.target,
     alignItems: "center",
     gap: 4,
@@ -723,7 +829,7 @@ const s = StyleSheet.create({
     borderWidth: 1,
   },
   hero: {
-    backgroundColor: color.deep,
+    backgroundColor: color.accent,
     borderRadius: layout.panelRadius,
     padding: 20,
     gap: 8,

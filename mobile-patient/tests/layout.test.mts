@@ -1,6 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { color, layout, patientLayout } from "../src/theme.ts";
+import {
+  greeting,
+  initials,
+  color,
+  layout,
+  patientLayout,
+} from "../src/theme.ts";
 
 test("booking dates retain a full touch target and avoid a six-plus-one week", () => {
   for (const width of [320, 360, 375, 390, 414, 768]) {
@@ -51,4 +57,41 @@ test("patient text and status colors retain readable contrast", () => {
       fg + " on " + bg,
     );
   }
+});
+
+test("dashboard uses the local greeting and clinician initials", () => {
+  assert.deepEqual([0, 11, 12, 16, 17, 23].map(greeting), [
+    "Good morning",
+    "Good morning",
+    "Good afternoon",
+    "Good afternoon",
+    "Good evening",
+    "Good evening",
+  ]);
+  assert.equal(initials("Dr.  Noor  Khan"), "NK");
+  assert.equal(initials("Dr Patel"), "P");
+  assert.equal(initials("  "), "");
+  for (const width of [320, 375, 414, 768])
+    for (const scale of [1, 1.3, 1.6, 2]) {
+      const columns = patientLayout(width, scale).compactTabs ? 3 : 5;
+      assert.ok(
+        (Math.min(width, layout.contentMax) - 24 - 4 * (columns - 1)) /
+          columns >=
+          48,
+      );
+    }
+});
+test("calendar export uses UTC and excludes private visit fields", async () => {
+  const { calendarEvent } = await import("../src/visit-display.ts");
+  const source = {
+    date: "2026-12-19",
+    timeSlot: "00:15",
+    slotEndTime: "00:30",
+    doctorName: "Private name",
+    id: "private identifier",
+  };
+  const event = calendarEvent(source);
+  assert.match(event, /DTSTART:20261218T184500Z\r\nDTEND:20261218T190000Z/);
+  assert.doesNotMatch(event, /Private name|private identifier/);
+  assert.match(event, /SUMMARY:Appointment\r\nCLASS:PRIVATE/);
 });

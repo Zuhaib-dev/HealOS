@@ -1,3 +1,4 @@
+import { calendarEvent } from "./visit-display";
 import { useState, useRef, useEffect } from "react";
 import { Image, Linking, Platform, StyleSheet, View, Text } from "react-native";
 import Constants, { ExecutionEnvironment } from "expo-constants";
@@ -459,6 +460,44 @@ export function VisitTools({
       )}
       {(upcoming || canChat || visit.status === "CANCELLED") && (
         <View style={s.group}>
+          {upcoming && visit.status === "CONFIRMED" && (
+            <>
+              <Action
+                secondary
+                disabled={busy}
+                label="Export calendar event"
+                icon="upcoming"
+                onPress={() =>
+                  void run(async () => {
+                    const { File, Paths } = await import("expo-file-system");
+                    const share = await import("expo-sharing");
+                    if (!(await share.isAvailableAsync()) || !active.current)
+                      throw Error();
+                    const file = new File(
+                      Paths.cache,
+                      "healos-export-" + Date.now() + ".ics",
+                    );
+                    try {
+                      file.write(calendarEvent(visit));
+                      await session.withPrivatePicker(() =>
+                        share.shareAsync(file.uri, {
+                          mimeType: "text/calendar",
+                          UTI: "com.apple.ical.ics",
+                          dialogTitle: "Save appointment to calendar",
+                        }),
+                      );
+                    } finally {
+                      if (file.exists) file.delete();
+                    }
+                  }, "Couldn’t export this event. Check sharing availability.")
+                }
+              />
+              <Text style={s.note}>
+                Shares the time as “Appointment”. Calendar copies won’t update
+                if your visit changes.
+              </Text>
+            </>
+          )}
           {upcoming && when - openedAt > 3600000 && (
             <>
               <Text style={s.note}>

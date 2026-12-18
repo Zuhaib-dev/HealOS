@@ -1,17 +1,18 @@
 // Hallmark · modern minimal · calm clinical dashboard · evergreen accents
 export const color = {
+  ochre: "#B9793D",
   paper: "#F5F7F6",
   surface: "#FFFFFF",
-  ink: "#142822",
-  muted: "#4A6158",
-  line: "#D8E4DD",
-  accent: "#006652",
-  deep: "#093F39",
+  ink: "#18302F",
+  muted: "#526864",
+  line: "#E1EAE6",
+  accent: "#176B62",
+  deep: "#10564E",
   focus: "#08684E",
-  field: "#82958B",
+  field: "#A5B8B2",
   placeholder: "#5C7066",
-  mint: "#CFF4E8",
-  pale: "#E9F4F0",
+  mint: "#E0F1EA",
+  pale: "#EDF4F0",
   light: "#D6EEE1",
   onDarkRule: "#4A7669",
   gold: "#FFE2A2",
@@ -30,20 +31,20 @@ export const color = {
 export const layout = {
   gutter: 20,
   target: 48,
-  radius: 20,
-  panelRadius: 26,
+  radius: 16,
+  panelRadius: 18,
   contentMax: 640,
 } as const;
 export const motion = { enter: 145, shift: 5 } as const;
 export const typography = {
   title: {
-    fontSize: 32,
+    fontSize: 28,
     fontFamily: "DMSans_700Bold",
     letterSpacing: -1.25,
     color: color.ink,
   },
   section: {
-    fontSize: 21,
+    fontSize: 20,
     fontFamily: "DMSans_700Bold",
     letterSpacing: -0.45,
     color: color.ink,
@@ -62,9 +63,9 @@ export const typography = {
     color: color.muted,
   },
   eyebrow: {
-    fontSize: 12,
+    fontSize: 11,
     fontFamily: "DMSans_700Bold",
-    letterSpacing: 1.1,
+    letterSpacing: 1.35,
     color: color.accent,
   },
   amount: {
@@ -76,6 +77,23 @@ export const typography = {
   },
 } as const;
 
+export function initials(name: string) {
+  return name
+    .trim()
+    .replace(/^dr\.?\s+/i, "")
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => Array.from(part)[0] ?? "")
+    .join("")
+    .toUpperCase();
+}
+export function greeting(hour: number) {
+  return hour < 12
+    ? "Good morning"
+    : hour < 17
+      ? "Good afternoon"
+      : "Good evening";
+}
 // Logical widths account for platform font scaling before squeezing labels.
 export function patientLayout(width: number, fontScale: number) {
   const content = Math.max(
@@ -92,6 +110,6 @@ export function patientLayout(width: number, fontScale: number) {
     daySize: Math.floor((content - (dayColumns - 1) * 6) / dayColumns),
     stackActions: content < 320 * fontScale,
     stackFilters: content < 272 * fontScale,
-    compactTabs: (Math.min(width, layout.contentMax) - 24) / 4 < 68 * fontScale,
+    compactTabs: (Math.min(width, layout.contentMax) - 24) / 5 < 56 * fontScale,
   };
 }

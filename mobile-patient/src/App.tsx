@@ -1,3 +1,4 @@
+import { ReleaseGuard } from "./ReleaseGuard";
 import { canUseGoogle, chooseGoogleAccount } from "./google";
 import { useFonts } from "expo-font";
 import { DMSans_400Regular } from "@expo-google-fonts/dm-sans/400Regular";
@@ -176,6 +177,7 @@ function PatientApp() {
         go("locked");
         return;
       }
+      clearInterruptedExports();
       void clearReminder().catch(() => undefined);
       go("login", info);
       void session
@@ -701,7 +703,9 @@ function PatientApp() {
 export function App() {
   return (
     <SafeAreaProvider>
-      <PatientApp />
+      <ReleaseGuard origin={origin}>
+        <PatientApp />
+      </ReleaseGuard>
     </SafeAreaProvider>
   );
 }

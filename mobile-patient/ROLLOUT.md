@@ -28,3 +28,23 @@ The staging script checks the explicit `EXPO_PUBLIC_API_ORIGIN`, development ide
 1. Set `MOBILE_ACCESS=off` and restart or roll every API process. Verify an existing bearer token, a fresh sign-in and refresh return 503. Confirm mobile logout still returns 204 with the database available. Recheck web login and billing.
 2. A pause blocks subsequent API requests. It does not erase already rendered data, cancel in-flight writes or revoke every refresh token. For an incident follow the session revocation and incident response procedure. Reconcile pending bookings and payments before retrying. Never include raw tokens or patient details in incident logs.
 3. Keep the gate deployed. Restore the last tested compatible client while retaining the v1 API and socket protections. Avoid rolling back to a server that ignores the switch. Reopen with `pilot` and one synthetic account first. Repeat the access and rollback checks before restoring the cohort.
+
+## Android production checks after Preview 4
+
+The private package remains separate. For the public package register `com.healos.patient` in Firebase and add the release certificate fingerprints verified against the previous local public APK.
+
+- SHA-1 `DF:E0:B3:AB:07:47:B4:A8:BB:F5:2C:B2:2B:06:1F:5C:0A:89:E8:34`
+- SHA-256 `09:63:57:8E:CA:CA:96:7B:16:B9:A4:73:CD:A8:03:05:CA:6E:5B:99:2C:03:1C:BE:FE:64:8B:ED:09:63:AE:DC`
+
+Configure the Android OAuth client for this package and certificate. Keep the web client ID aligned with Express. Register FCM v1 for the public package in Expo. Keep private keys out of the repository and app environment. Export `EXPO_PUBLIC_EXPO_PROJECT_ID`, `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` and `HEALOS_GOOGLE_SERVICES_FILE` (absolute path to the public Android Firebase client JSON) in the release shell. The build disables dotenv loading.
+
+Run `HEALOS_CHECK_ONLY=1 npm run apk:android:public -w @healos/mobile-patient` before a release. This checks local files and declared identifiers. Firebase client downloads may omit OAuth entries. Verify OAuth in the console and test a signed installation. The checks cannot confirm hosted FCM, TURN, merchant settings or provider access. Verify the resulting package against the previously distributed APK before replacing the GitHub asset.
+
+Leave `MOBILE_ANDROID_MIN_BUILD` and `MOBILE_ANDROID_LATEST_BUILD` at their default of 1 until an upgrade is downloadable. Set latest to the published Android version code, then raise minimum only when required. Minimum must never exceed latest. The public client checks once at launch and continues if the service is unavailable. Existing apps without this check cannot be forced to upgrade with it. Use the server access switch for an emergency pause.
+
+### Operational checks
+
+- The authenticated inbox retains alerts when push fails. Explicit Expo 429 and 5xx responses and rate-limited tickets retry on the original registration up to three times within 15 minutes. Ambiguous network timeouts are not replayed. Check server logs for rejected tickets, unconfirmed retries and exhausted attempts.
+- React render failures send only the numeric build and a fixed category. These signals are rate limited, unauthenticated and best effort. They do not measure native crashes. Check process logs and native crash diagnostics separately.
+- Test sign-out during an interrupted read, disabling permission, changing accounts and switching from a local appointment reminder to automatic alerts. Check that medicine reminders remain independent.
+- Preview 4 does not need any new Render variables. Verify database readiness, replica set transactions, PDF rendering, storage persistence, restore procedures, mail delivery and cross-network video on the intended production infrastructure before rollout.

@@ -83,3 +83,57 @@ test("validates Android notification settings against the signed variant and rej
   process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID = "invalid";
   assert.throws(() => configure({ config }));
 });
+
+test("production checks reject mixed identities, other origins and mismatched signing certificates", async (t) => {
+  const { spawnSync } = await import("node:child_process");
+  const { mkdtempSync, writeFileSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const folder = mkdtempSync(tmpdir() + "/healos-check-");
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const file = folder + "/google-services.json";
+  const env = {
+    HEALOS_ANDROID_RELEASE: "1",
+    EXPO_PUBLIC_API_ORIGIN: "https://healos.onrender.com",
+    EXPO_PUBLIC_PORTAL_ORIGIN: "https://healos-theta.vercel.app",
+    EXPO_PUBLIC_EXPO_PROJECT_ID: "00000000-0000-4000-8000-000000000000",
+    HEALOS_GOOGLE_SERVICES_FILE: file,
+    EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID: "test.apps.googleusercontent.com",
+  };
+  const run = (overrides = {}) =>
+    spawnSync(process.execPath, ["scripts/check-production.cjs"], {
+      env: { NODE_ENV: "test", ...env, ...overrides },
+    }).status;
+  const write = (name: string, hash: string) =>
+    writeFileSync(
+      file,
+      JSON.stringify({
+        client: [
+          {
+            client_info: { android_client_info: { package_name: name } },
+            oauth_client: [
+              {
+                client_type: 1,
+                android_info: { package_name: name, certificate_hash: hash },
+              },
+              {
+                client_type: 3,
+                client_id: env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID,
+              },
+            ],
+          },
+        ],
+      }),
+    );
+  const hash = "dfe0b3ab0747b4a8bbf52cb22b061f5c0a89e834";
+  write("com.healos.patient.preview", hash);
+  assert.notEqual(run(), 0);
+  write("com.healos.patient", "incorrect");
+  assert.notEqual(run(), 0);
+  write("com.healos.patient", hash);
+  assert.equal(run(), 0);
+  assert.notEqual(
+    run({ EXPO_PUBLIC_API_ORIGIN: "https://other.onrender.com" }),
+    0,
+  );
+  assert.notEqual(run({ EXPO_PUBLIC_PRIVATE_TEST: "1" }), 0);
+});

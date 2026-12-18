@@ -19,7 +19,7 @@ import { envConfig } from "./config/env.js";
 import { errorHandler } from "./middleware/error-handler.js";
 import { notFoundHandler } from "./middleware/not-found.js";
 import { apiRouter } from "./routes/index.js";
-import path from "path";
+import { mobileRelease } from "./services/mobile-release.js";
 import { API_PREFIX, APP_NAME, APP_VERSION } from "@healos/shared";
 
 // ---------------------------
@@ -61,6 +61,7 @@ app.use(
 );
 app.use(
   [
+    "/mobile-release",
     API_PREFIX + "/auth",
     API_PREFIX + "/onboarding",
     API_PREFIX + "/appointments/book",
@@ -73,19 +74,11 @@ app.use(
 app.use(express.json({ limit: "10mb" }));
 app.use(express.urlencoded({ extended: true, limit: "10mb" }));
 
-// Keep report documents private. Other application uploads remain available through
-// the existing static handler; reports are streamed by the authenticated report route.
-app.use(
-  "/uploads",
-  (req, res, next) =>
-    req.path.startsWith("/reports/")
-      ? res.status(404).json({
-          success: false,
-          message: "Report files require authentication",
-        })
-      : next(),
-  express.static(path.join(process.cwd(), "uploads")),
-);
+// Uploads include temporary clinical files. Only scoped controllers may serve them.
+app.use("/uploads", (_req, res) => {
+  res.set("Cache-Control", "private, no-store").sendStatus(404);
+});
+app.use("/mobile-release", mobileRelease);
 
 // ---------------------------
 // Health Check
@@ -104,10 +97,6 @@ app.get("/health", (_req, res) => {
     environment: envConfig.NODE_ENV,
     timestamp: new Date().toISOString(),
   });
-});
-
-app.get("/debug-sentry", function mainHandler(_req, _res) {
-  throw new Error("My first Sentry error!");
 });
 
 // ---------------------------

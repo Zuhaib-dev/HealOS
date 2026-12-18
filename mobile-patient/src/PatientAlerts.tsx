@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import Constants, { ExecutionEnvironment } from "expo-constants";
 import { Platform, StyleSheet, Text, View } from "react-native";
 import { Action } from "./Form";
-import { permitNotifications } from "./VisitTools";
+import { clearReminder, permitNotifications } from "./VisitTools";
 import { color } from "./theme";
 import type { PatientSession } from "./session";
 
@@ -57,6 +57,7 @@ export function PatientAlerts({ session }: { session: PatientSession }) {
           });
       if (!active.current) return;
       const result = await session.notifications(token);
+      if (result.enabled) await clearReminder(false).catch(() => undefined);
       setEnabled(result.enabled);
       setAvailable(result.available);
     } catch {

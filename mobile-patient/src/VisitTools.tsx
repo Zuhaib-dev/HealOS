@@ -462,8 +462,9 @@ export function VisitTools({
           {upcoming && when - openedAt > 3600000 && (
             <>
               <Text style={s.note}>
-                Set one private reminder on this device. It replaces any earlier
-                reminder and won’t follow schedule changes automatically.
+                With alerts on, confirmed visits get an automatic reminder.
+                Otherwise you can set one device reminder. It won’t follow
+                schedule changes.
               </Text>
               <Action
                 secondary
@@ -472,6 +473,14 @@ export function VisitTools({
                 onPress={() =>
                   void run(async () => {
                     const version = revision;
+                    const remote = await session.notifications();
+                    if (remote.available && remote.enabled) {
+                      await clearReminder(false);
+                      setStatus(
+                        "Automatic reminders are already on for confirmed visits.",
+                      );
+                      return;
+                    }
                     const n = await permitNotifications();
                     if (version !== revision || when - Date.now() <= 3600000)
                       return;

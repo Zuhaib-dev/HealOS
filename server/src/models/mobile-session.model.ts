@@ -41,3 +41,14 @@ const receiptSchema = new Schema({
   expiresAt: { type: Date, required: true, expires: 0 },
 });
 export const PushReceipt = model("PushReceipt", receiptSchema);
+
+// No device tokens or message text in the retry queue. Rotation invalidates a pending job.
+const deliverySchema = new Schema({
+  session: { type: Schema.Types.ObjectId, required: true },
+  registration: { type: String, required: true },
+  kind: { type: String, required: true },
+  attempt: { type: Number, required: true },
+  due: { type: Date, required: true, index: true },
+  expiresAt: { type: Date, required: true, expires: 0 },
+});
+export const DeliveryRetry = model("DeliveryRetry", deliverySchema);

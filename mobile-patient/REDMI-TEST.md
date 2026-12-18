@@ -2,12 +2,12 @@
 
 This private, ARM64 Android build uses the Mac’s test database. The launcher says **HealOS Test** and the sign-in screen says **Private test**. The installed public app and its saved login stay separate. Only use synthetic data. Leave the Render and GitHub releases alone.
 
-For preview 3, follow [Phase C setup](./PHASE-C.md) before building to include Google and remote notifications. The previous preview 1 APK remains usable for the original checks.
+For preview 4, follow [Phase C setup](./PHASE-C.md) before building to include Google and remote notifications. The previous preview 1 APK remains usable for the original checks.
 
 ## Install and connect
 
 1. Keep the Mac awake and connect both devices to the same Tailscale account. The Redmi can use mobile data. If a custom Private DNS setting prevents the Mac’s name from resolving, switch it to Automatic for this test.
-2. On the Mac, open `mobile-patient/dist/apk`. Send only `HealOS-Test-0.4.0-preview.3-arm64.apk` and the optional synthetic `tmp/redmi-preview/Example.pdf` to your Redmi using [Taildrop](https://tailscale.com/kb/1106/taildrop) or another private transfer. Keep the login file on the Mac.
+2. On the Mac, open `mobile-patient/dist/apk`. Send only `HealOS-Test-0.4.0-preview.4-arm64.apk` and the optional synthetic `tmp/redmi-preview/Example.pdf` to your Redmi using [Taildrop](https://tailscale.com/kb/1106/taildrop) or another private transfer. Keep the login file on the Mac.
 3. Open the APK on the Redmi. If prompted, allow installation for the file-opening app, then revoke that permission after installation. Leave Play Protect enabled. No Expo Go, USB debugging, Android Studio or Metro is required.
 4. Open **HealOS Test → Check connection**, then press **Check connection** again. Expect **The HealOS server responded**. Open `tmp/redmi-preview/logins.txt` on the Mac for the local patient, empty patient and doctor logins. These accounts are already verified. Their example.test addresses cannot receive email.
 5. Use [the Mac web portal](http://localhost:3000/login) to compare patient data. Use a separate private browser window to sign in as the test doctor. Use the doctor name and visit date in the login file.

@@ -417,6 +417,13 @@ export class PatientSession {
       data = await this.request(path, undefined, token, "GET", signal);
     } catch (error) {
       this.ensureCurrent(generation);
+      if (error instanceof AuthError && [0, 502, 504].includes(error.status)) {
+        // Retry a read only. Never replay a write or session rotation.
+        await new Promise((resolve) => setTimeout(resolve, 350));
+        this.ensureCurrent(generation);
+        if (!this.account) throw new AuthError(401);
+        return this.request(path, undefined, this.account.token, "GET", signal);
+      }
       if (!(error instanceof AuthError && error.status === 401)) throw error;
       if (this.account.token === token) await this.renew();
       this.ensureCurrent(generation);

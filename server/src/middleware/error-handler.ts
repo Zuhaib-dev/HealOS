@@ -32,9 +32,14 @@ export const errorHandler = (
   _next: NextFunction,
 ): void => {
   if (
-    ["/auth", "/onboarding", "/appointments", "/patient"].some((route) =>
-      _req.path.startsWith(API_PREFIX + route + "/"),
-    )
+    [
+      "/auth",
+      "/onboarding",
+      "/appointments",
+      "/patient",
+      "/payment",
+      "/notifications",
+    ].some((route) => _req.path.startsWith(API_PREFIX + route + "/"))
   ) {
     const status =
       "status" in err && (err.status === 413 || err.status === 400)

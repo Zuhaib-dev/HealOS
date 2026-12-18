@@ -17,7 +17,16 @@ if (process.env.NODE_ENV === "production" && process.env.SENTRY_DSN) {
       delete event.request;
       delete event.user;
       delete event.breadcrumbs;
-      return event;
+      // Report a fixed category only. Exception strings, stack contexts and extras
+      // can contain submitted data even after request metadata is removed.
+      return {
+        type: event.type,
+        event_id: event.event_id,
+        timestamp: event.timestamp,
+        level: event.level,
+        message: "HealOS server error",
+        environment: "production",
+      };
     },
   });
 }

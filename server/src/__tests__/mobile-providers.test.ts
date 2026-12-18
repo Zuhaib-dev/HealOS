@@ -1,3 +1,5 @@
+import { DeliveryRetry } from "../models/mobile-session.model";
+import { retryDeliveries } from "../services/mobile-push.service";
 import { Notification } from "../models/notification.model";
 import { dispatchDue } from "../services/mobile-push.service";
 import request from "supertest";
@@ -216,4 +218,51 @@ it("holds scheduled announcements, keeps broadcast text private and requires opt
   await Notification.create({ ...notice, offer: true });
   await dispatchDue(later);
   expect(mock).toHaveBeenCalledTimes(2);
+});
+
+it("retries rejected deliveries once per claim and drops rotated registrations", async () => {
+  envConfig.MOBILE_PUSH = "on";
+  const user = await User.create({
+    name: "Test",
+    email,
+    isEmailVerified: true,
+    role: UserRole.PATIENT,
+  });
+  await PatientProfile.create({ user: user.id, isComplete: true });
+  const session = (await startSession(user))!;
+  const register = () =>
+    api
+      .put("/api/v1/appointments/notifications")
+      .auth(session.token, { type: "bearer" })
+      .send({ token: "ExpoPushToken[retry]" })
+      .expect(200);
+  await register();
+  const mock = jest
+    .spyOn(global, "fetch")
+    .mockImplementation(async () => new Response(null, { status: 503 }));
+  await sendPatientAlert(user.id, "message");
+  expect(await DeliveryRetry.countDocuments()).toBe(1);
+  const due = () =>
+    DeliveryRetry.updateMany({}, { $set: { due: new Date(0) } });
+  await due();
+  await Promise.all([retryDeliveries(), retryDeliveries()]);
+  expect(mock).toHaveBeenCalledTimes(2);
+  expect((await DeliveryRetry.findOne())?.attempt).toBe(2);
+  await register();
+  await due();
+  await retryDeliveries();
+  expect(mock).toHaveBeenCalledTimes(2);
+  expect(await DeliveryRetry.countDocuments()).toBe(0);
+});
+
+it("isolates private files and rejects diagnostic payloads containing additional fields", async () => {
+  await api.get("/uploads/reports/example.pdf").expect(404);
+  await api.get("/uploads/example").expect(404);
+  await api.get("/debug-sentry").expect(404);
+  const policy = await api.get("/mobile-release/android").expect(200);
+  expect(policy.body).toEqual({ minimum: 1, latest: 1 });
+  await api
+    .post("/mobile-release/failure")
+    .send({ kind: "render", build: 5, details: "sensitive" })
+    .expect(400);
 });

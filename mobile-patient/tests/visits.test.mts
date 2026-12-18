@@ -106,17 +106,17 @@ test("reads next, history and detail with no patient selector or persistent visi
   });
 });
 
-test("distinguishes empty, offline and malformed responses without automatic retries", async (t) => {
+test("distinguishes empty, offline and malformed responses with one bounded transport retry", async (t) => {
   let calls = 0;
   const { session } = await setup(t, async () => {
     if (++calls === 1) return respond({ ...envelope, visit: null });
-    if (calls === 2) throw new Error("offline");
+    if (calls === 2 || calls === 3) throw new Error("offline");
     return respond({ ...one, timeZone: "UTC" });
   });
   assert.equal(await session.nextVisit(), null);
   await assert.rejects(session.nextVisit(), { status: 0 });
   await assert.rejects(session.nextVisit(), { status: 502 });
-  assert.equal(calls, 3);
+  assert.equal(calls, 4);
 });
 
 test("rejects unexpected visit ids, invalid cursors and oversized pages", async (t) => {
@@ -513,4 +513,19 @@ test("the private APK refuses live checkout even if the server offers it", async
     if (prior === undefined) delete process.env.EXPO_PUBLIC_PRIVATE_TEST;
     else process.env.EXPO_PUBLIC_PRIVATE_TEST = prior;
   }
+});
+
+test("recovers one interrupted read and cancels backoff on logout", async (t) => {
+  let calls = 0;
+  const { session } = await setup(t, async () => {
+    calls++;
+    if (calls === 2) return respond(one);
+    return respond({}, 504);
+  });
+  assert.equal((await session.nextVisit())?.id, visit.id);
+  const pending = session.nextVisit();
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  await session.logout();
+  await assert.rejects(pending, { status: 499 });
+  assert.equal(calls, 3);
 });

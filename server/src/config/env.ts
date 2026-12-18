@@ -68,6 +68,8 @@ const envSchema = z
       .regex(/^[a-zA-Z0-9_-]+\.apps\.googleusercontent\.com$/)
       .optional(),
     EXPO_ACCESS_TOKEN: z.string().trim().min(1).optional(),
+    MOBILE_ANDROID_MIN_BUILD: z.coerce.number().int().positive().default(1),
+    MOBILE_ANDROID_LATEST_BUILD: z.coerce.number().int().positive().default(1),
     MOBILE_PUSH: z.enum(["on", "off"]).default("off"),
     MOBILE_ACCESS: z.enum(["off", "pilot", "all"]).optional(),
     MOBILE_PILOT_IDS: z
@@ -124,6 +126,12 @@ const envSchema = z
     EMAIL_FROM: z.string().default("HealOS <noreply@healos.com>"),
   })
   .superRefine((env, ctx) => {
+    if (env.MOBILE_ANDROID_MIN_BUILD > env.MOBILE_ANDROID_LATEST_BUILD)
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["MOBILE_ANDROID_MIN_BUILD"],
+        message: "Minimum cannot exceed the latest published build.",
+      });
     if (env.NODE_ENV !== "production") return;
 
     if (

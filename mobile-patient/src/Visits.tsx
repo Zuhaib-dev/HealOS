@@ -1,3 +1,4 @@
+import { PatientAlerts } from "./PatientAlerts";
 import { AlertInbox, useAlertTap } from "./AlertInbox";
 
 import { MessageVisits } from "./MessageVisits";
@@ -121,7 +122,6 @@ export function Visits({
     else setTool("inbox");
   }, []);
   useAlertTap(
-    session,
     covered ||
       !!call ||
       (!!tool && tool !== "vitals" && tool !== "profile") ||
@@ -498,6 +498,7 @@ function VisitContent({
                     : greeting(new Date().getHours())}
                 </Text>
                 <Text style={typography.caption}>Your health at a glance</Text>
+                <PatientAlerts session={session} welcome />
               </View>
             )}
             {!home && !id && (

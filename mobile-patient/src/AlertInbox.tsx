@@ -9,39 +9,12 @@ import {
 } from "react-native";
 import Constants, { ExecutionEnvironment } from "expo-constants";
 import { alertKind, type AlertKind } from "@healos/shared";
-import { alertChannel, permitNotifications, clearReminder } from "./VisitTools";
+import { alertChannel, permitNotifications } from "./VisitTools";
 import { Action } from "./Form";
 import { color, typography } from "./theme";
 import { AuthError, type PatientSession } from "./session";
 
-export function useAlertTap(
-  session: PatientSession,
-  paused: boolean,
-  go: (kind: AlertKind) => void,
-) {
-  useEffect(() => {
-    if (
-      Platform.OS === "web" ||
-      Constants.executionEnvironment === ExecutionEnvironment.StoreClient
-    )
-      return;
-    let active = true;
-    void alertChannel()
-      .then(async (n) => {
-        if (!active) return;
-        if (Platform.OS === "android") await session.useAlertChannel();
-        const remote = await session.notifications();
-        if (!active || !remote.enabled || !remote.available) return;
-        const permission = await n.getPermissionsAsync();
-        if (!active) return;
-        if (permission.granted) await clearReminder(false);
-        else await session.notifications(null);
-      })
-      .catch(() => undefined);
-    return () => {
-      active = false;
-    };
-  }, [session]);
+export function useAlertTap(paused: boolean, go: (kind: AlertKind) => void) {
   useEffect(() => {
     if (
       Platform.OS === "web" ||

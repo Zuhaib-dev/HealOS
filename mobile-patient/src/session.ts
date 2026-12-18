@@ -604,6 +604,11 @@ export class PatientSession {
     if (data.id !== id) throw new AuthError(502);
     return data;
   }
+  alertScope() {
+    return this.origin && this.account
+      ? JSON.stringify([this.origin, this.account.user.id])
+      : null;
+  }
   async useAlertChannel() {
     await this.write("/appointments/inbox", { audible: true }, "PUT");
   }

@@ -95,18 +95,24 @@ test("production checks reject mixed identities, other origins and mismatched si
     HEALOS_ANDROID_RELEASE: "1",
     EXPO_PUBLIC_API_ORIGIN: "https://healos.onrender.com",
     EXPO_PUBLIC_PORTAL_ORIGIN: "https://healos-theta.vercel.app",
-    EXPO_PUBLIC_EXPO_PROJECT_ID: "00000000-0000-4000-8000-000000000000",
+    EXPO_PUBLIC_EXPO_PROJECT_ID: "b54fc69b-01dc-4aa5-acb5-87c2e34037bc",
     HEALOS_GOOGLE_SERVICES_FILE: file,
-    EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID: "test.apps.googleusercontent.com",
+    EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID:
+      "897908058283-fixture.apps.googleusercontent.com",
   };
   const run = (overrides = {}) =>
     spawnSync(process.execPath, ["scripts/check-production.cjs"], {
       env: { NODE_ENV: "test", ...env, ...overrides },
     }).status;
-  const write = (name: string, hash: string) =>
+  const firebase = {
+    project_id: "gen-lang-client-0560530133",
+    project_number: "800111736477",
+  };
+  const write = (name: string, hash: string, project_info = firebase) =>
     writeFileSync(
       file,
       JSON.stringify({
+        project_info,
         client: [
           {
             client_info: { android_client_info: { package_name: name } },
@@ -129,8 +135,40 @@ test("production checks reject mixed identities, other origins and mismatched si
   assert.notEqual(run(), 0);
   write("com.healos.patient", "incorrect");
   assert.notEqual(run(), 0);
+  for (const mismatch of [{ project_id: "other" }, { project_number: "123" }]) {
+    write("com.healos.patient", hash, { ...firebase, ...mismatch });
+    assert.notEqual(run(), 0);
+  }
   write("com.healos.patient", hash);
   assert.equal(run(), 0);
+  // Production uses a separate Google Sign-In project, so FCM can omit OAuth entries.
+  writeFileSync(
+    file,
+    JSON.stringify({
+      project_info: firebase,
+      client: [
+        {
+          client_info: {
+            android_client_info: { package_name: "com.healos.patient" },
+          },
+        },
+      ],
+    }),
+  );
+  assert.equal(run(), 0);
+  assert.notEqual(
+    run({
+      EXPO_PUBLIC_EXPO_PROJECT_ID: "00000000-0000-4000-8000-000000000000",
+    }),
+    0,
+  );
+  assert.notEqual(
+    run({
+      EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID:
+        "123-fixture.apps.googleusercontent.com",
+    }),
+    0,
+  );
   assert.notEqual(
     run({ EXPO_PUBLIC_API_ORIGIN: "https://other.onrender.com" }),
     0,

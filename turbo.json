@@ -8,6 +8,7 @@
       "persistent": true
     },
     "build": {
+      "env": ["NEXT_PUBLIC_SUPPORT_EMAIL"],
       "dependsOn": ["^build"],
       "outputs": ["dist/**", ".next/**", "!.next/cache/**"]
     },

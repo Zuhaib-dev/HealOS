@@ -12,6 +12,12 @@ import {
   ContactFaq,
 } from "@/components/contact/contact-sections";
 
+const address = process.env.NEXT_PUBLIC_SUPPORT_EMAIL?.trim();
+const support =
+  address && /^[a-zA-Z0-9._+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(address)
+    ? address
+    : null;
+
 export default function ContactPage() {
   return (
     <div className="bg-background min-h-screen overflow-x-hidden">
@@ -63,19 +69,31 @@ export default function ContactPage() {
             <h2 className="font-display text-3xl">
               Patient privacy and account deletion
             </h2>
-            <p className="my-4 max-w-2xl leading-7">
-              To request access, corrections or account deletion, send an email
-              with the request type only. Leave out medical details, passwords
-              and attachments. The form below is for business enquiries.
-            </p>
-            <a
-              className="font-semibold underline"
-              href="mailto:support@healos.health?subject=Patient%20privacy%20request"
-            >
-              support@healos.health
-            </a>
+            {support ? (
+              <>
+                <p className="my-4 max-w-2xl leading-7">
+                  To request access, corrections or account deletion, send an
+                  email with the request type only. Leave out medical details,
+                  passwords and attachments. The form below is for business
+                  enquiries.
+                </p>
+                <a
+                  className="font-semibold underline"
+                  href={`mailto:${support}?subject=Patient%20privacy%20request`}
+                >
+                  {support}
+                </a>
+              </>
+            ) : (
+              <p className="mt-4">
+                Contact your care provider directly to request access,
+                corrections or account deletion. Online requests are currently
+                unavailable. Please keep medical information out of general
+                enquiries.
+              </p>
+            )}
           </div>
-          <ContactForm />
+          {support && <ContactForm recipient={support} />}
         </section>
 
         <ContactChannels />

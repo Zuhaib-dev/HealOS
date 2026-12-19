@@ -70,7 +70,7 @@ const initial: Record<Field, string> = {
   message: "",
 };
 
-export function ContactForm() {
+export function ContactForm({ recipient }: { recipient: string }) {
   const [values, setValues] = useState(initial);
   const [errors, setErrors] = useState<Partial<Record<Field, string>>>({});
   const set = (field: Field, value: string) => {
@@ -95,7 +95,7 @@ export function ContactForm() {
       .map(([field, value]) => field + ": " + value)
       .join("\n");
     window.location.href =
-      "mailto:support@healos.health?subject=" +
+      `mailto:${recipient}?subject=` +
       encodeURIComponent(parsed.data.topic) +
       "&body=" +
       encodeURIComponent(body);
@@ -221,7 +221,7 @@ export function ContactForm() {
           </button>
           <p className="mono-label text-muted-foreground">
             Review and send in your email app, or write to
-            support@healos.health.
+            {recipient}.
           </p>
         </div>
       </motion.form>

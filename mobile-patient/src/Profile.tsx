@@ -18,7 +18,7 @@ import { bloodGroups, chartChange, type Chart } from "@healos/shared";
 import { Action, Field } from "./Form";
 import { FeedbackSettings } from "./FeedbackSettings";
 import { feedback } from "./feedback";
-import { AuthError, type PatientSession } from "./session";
+import { apiOrigin, AuthError, type PatientSession } from "./session";
 import { Reveal } from "./Motion";
 import { color, typography, layout } from "./theme";
 import { Assistant } from "./HealthOverview";
@@ -478,6 +478,28 @@ export function Profile({
                   HealOS Patient · {Constants.expoConfig?.version}
                 </Text>
               </View>
+              {(["privacy", "terms"] as const).map((page) => (
+                <Action
+                  key={page}
+                  label={
+                    page === "privacy"
+                      ? "Privacy and account deletion"
+                      : "Terms of service"
+                  }
+                  secondary
+                  onPress={() => {
+                    const origin =
+                      apiOrigin(process.env.EXPO_PUBLIC_PORTAL_ORIGIN, false) ??
+                      "https://healos-theta.vercel.app";
+                    void Linking.openURL(origin + "/" + page).catch(() =>
+                      Alert.alert(
+                        "Couldn’t open this page",
+                        origin + "/" + page,
+                      ),
+                    );
+                  }}
+                />
+              ))}
               <Action
                 label="Developed by Zuhaib Rashid"
                 icon="info"

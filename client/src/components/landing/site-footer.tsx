@@ -35,6 +35,8 @@ const columns = [
   {
     title: "Account",
     links: [
+      { label: "Privacy policy", href: "/privacy" },
+      { label: "Terms of service", href: "/terms" },
       { label: "Sign In", href: "/login" },
       { label: "Get Started →", href: "/register" },
     ],

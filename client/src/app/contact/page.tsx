@@ -56,6 +56,25 @@ export default function ContactPage() {
         </section>
 
         <section className="mx-auto max-w-[1400px] px-5 sm:px-8">
+          <div
+            id="patient-privacy"
+            className="bg-muted mb-10 scroll-mt-32 rounded-2xl p-6"
+          >
+            <h2 className="font-display text-3xl">
+              Patient privacy and account deletion
+            </h2>
+            <p className="my-4 max-w-2xl leading-7">
+              To request access, corrections or account deletion, send an email
+              with the request type only. Leave out medical details, passwords
+              and attachments. The form below is for business enquiries.
+            </p>
+            <a
+              className="font-semibold underline"
+              href="mailto:support@healos.health?subject=Patient%20privacy%20request"
+            >
+              support@healos.health
+            </a>
+          </div>
           <ContactForm />
         </section>
 

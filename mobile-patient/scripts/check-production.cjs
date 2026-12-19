@@ -33,6 +33,14 @@ const config = JSON.parse(
     "utf8",
   ),
 );
+// FCM and Google Sign-In intentionally use separate Google projects.
+if (
+  config.project_info?.project_id !== "gen-lang-client-0560530133" ||
+  config.project_info?.project_number !== "800111736477" ||
+  env.EXPO_PUBLIC_EXPO_PROJECT_ID !== "b54fc69b-01dc-4aa5-acb5-87c2e34037bc" ||
+  !env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID.startsWith("897908058283-")
+)
+  throw Error("Check the production Firebase, Expo and Google Sign-In projects.");
 const client = config.client.find(
   (c) =>
     c.client_info?.android_client_info?.package_name === app.android.package,

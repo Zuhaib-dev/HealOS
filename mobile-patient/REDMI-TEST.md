@@ -2,12 +2,12 @@
 
 This private, ARM64 Android build uses the Mac’s test database. The launcher says **HealOS Test** and the sign-in screen says **Private test**. The installed public app and its saved login stay separate. Only use synthetic data. Leave the Render and GitHub releases alone.
 
-For preview 4, follow [Phase C setup](./PHASE-C.md) before building to include Google and remote notifications. The previous preview 1 APK remains usable for the original checks.
+For preview 5, follow [Phase C setup](./PHASE-C.md) before building to include Google and remote notifications. The previous preview 1 APK remains usable for the original checks.
 
 ## Install and connect
 
 1. Keep the Mac awake and connect both devices to the same Tailscale account. The Redmi can use mobile data. If a custom Private DNS setting prevents the Mac’s name from resolving, switch it to Automatic for this test.
-2. On the Mac, open `mobile-patient/dist/apk`. Send only `HealOS-Test-0.4.0-preview.4-arm64.apk` and the optional synthetic `tmp/redmi-preview/Example.pdf` to your Redmi using [Taildrop](https://tailscale.com/kb/1106/taildrop) or another private transfer. Keep the login file on the Mac.
+2. On the Mac, open `mobile-patient/dist/apk`. Send only `HealOS-Test-0.4.0-preview.5-arm64.apk` and the optional synthetic `tmp/redmi-preview/Example.pdf` to your Redmi using [Taildrop](https://tailscale.com/kb/1106/taildrop) or another private transfer. Keep the login file on the Mac.
 3. Open the APK on the Redmi. If prompted, allow installation for the file-opening app, then revoke that permission after installation. Leave Play Protect enabled. No Expo Go, USB debugging, Android Studio or Metro is required.
 4. Open **HealOS Test → Check connection**, then press **Check connection** again. Expect **The HealOS server responded**. Open `tmp/redmi-preview/logins.txt` on the Mac for the local patient, empty patient and doctor logins. These accounts are already verified. Their example.test addresses cannot receive email.
 5. Use [the Mac web portal](http://localhost:3000/login) to compare patient data. Use a separate private browser window to sign in as the test doctor. Use the doctor name and visit date in the login file.
@@ -50,3 +50,11 @@ npm run dev -w @healos/client -- --hostname 127.0.0.1 --port 3000
 Check `tailscale serve status`. If the private route is absent and port 5001 is the intended development API, restore it with `tailscale serve --bg --https=443 http://127.0.0.1:5001`. In Redmi Chrome, open the HTTPS origin from `mobile-patient/.env.local` followed by `/ready`. Expect success to be true. When finished testing, disable this route with `tailscale serve --https=443 off`.
 
 For another private build, run `npm run apk:android:preview -w @healos/mobile-patient` in a clean build workspace with the Android SDK, JDK and the private HTTPS origin. Keep the test keystore under `~/.healos-android-test-signing` for updates. Never distribute the keystore or the password file.
+
+## Preview 5 checks
+
+- Install over Preview 4 to verify the upgrade. Keep the existing app installed so its settings and saved session survive.
+- For a remembered account, cancel device unlock and retry. Confirm no records appear before unlock. Check the password sign-in alternative.
+- For the first-login card, use a verified synthetic patient without an existing alert preference or active push enrollment. Choose **Not now** and reopen the app. Enable alerts later in **Profile**. Android may already have granted permission to this installation.
+- Verify **Home**, **Care**, **Records**, **Health** and **Profile**. Compare the appointment date and price with the web portal. Edit a booking on the review step before confirming. Use sandbox checkout only.
+- Test a doctor reply, report upload, prescription checklist, calendar export and video call. Use synthetic records throughout.

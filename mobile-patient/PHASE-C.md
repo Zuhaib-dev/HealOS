@@ -58,10 +58,10 @@ Restart the local services using the [Redmi guide](./REDMI-TEST.md#restart-after
 npm run apk:android:preview -w @healos/mobile-patient
 ```
 
-Install `mobile-patient/dist/apk/HealOS-Test-0.4.0-preview.4-arm64.apk` over **HealOS Test**. Keep Tailscale on and the Mac awake. No public release is needed.
+Install `mobile-patient/dist/apk/HealOS-Test-0.4.0-preview.5-arm64.apk` over **HealOS Test**. Keep Tailscale on and the Mac awake. No public release is needed.
 
 - **Google** — Cancel the chooser, then use a dedicated test Gmail account. New accounts enter onboarding. A patient who previously used only email must sign in first and select **My profile → Link Google sign-in** with the same email. Try a different email and expect rejection. Sign out and try **Continue with Google**. Seeded `.example.test` accounts have no Google identity.
-- **Push** — Sign in with the populated synthetic patient. Under **My profile** enable alerts, grant permission and background the app. Have the test doctor send a reply. Expect “New message” and check the Android channel sound. See the [inbox and offer checks](./README.md#private-preview-040-preview4). Confirm that message details stay hidden. Disable alerts and send a new reply. Check a different patient after signing out.
+- **Push** — Sign in with the populated synthetic patient. Under **My profile** enable alerts, grant permission and background the app. Have the test doctor send a reply. Expect “New message” and check the Android channel sound. See the [inbox and offer checks](./README.md#private-preview-040-preview5). Confirm that message details stay hidden. Disable alerts and send a new reply. Check a different patient after signing out.
 - **Payments** — Check an unpaid bill before paying. The status action must leave checkout closed. Try a failed payment, then a successful sandbox payment. Interrupt a checkout and reopen the original bill or booking advance. Check the status and compare the balance with the portal. Confirm one credit. If money appears debited, stop and reconcile before retrying.
 - **Video** — Keep a call connected for over five minutes. Mute, disable the camera and switch the Redmi from Wi-Fi to mobile data. Check recovery with both controls still off. After three failed retries expect manual rejoin. Leaving or backgrounding must stop capture and retries.
 

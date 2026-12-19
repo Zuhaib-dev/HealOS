@@ -118,7 +118,7 @@ npm run export -w @healos/mobile-patient
 
 Server tests use disposable MongoDB and mocked email. Expo exports both native bundles into the ignored `dist/` directory. Before a pilot, exercise cold start, background cover, device lock, force-stop, reinstall, account switching and sign-out offline on actual devices with synthetic data. Verify real delivery with a test mailbox. [Face ID requires an iOS development build](https://docs.expo.dev/versions/latest/sdk/local-authentication/). Native identifiers ending in `.dev` are provisional.
 
-### Private preview 0.4.0-preview.4
+### Private preview 0.4.0-preview.5
 
 Use the updated Express server with `MOBILE_PUSH=on`. Sign in on the signed preview, turn on alerts under Profile and check the **HealOS care alerts** channel in Android notification settings. The phone controls the final sound and vibration. Existing enrolled sessions switch channels when they open the updated app.
 
